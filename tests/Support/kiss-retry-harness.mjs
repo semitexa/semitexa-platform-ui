@@ -1,6 +1,7 @@
 // Runs the SHIPPED event-runtime.js on a live page whose KISS stream the
 // server refuses, for EventRuntimeKissRetryAfterRefusalTest.
-// stdin: {runtime, steps}. A step is {subscribe: '<feed>'} (a feed subscribes
+// stdin: {runtime, steps, deferred?}; deferred is the page's deferred request
+// id (its first stream carries it). A step is {subscribe: '<feed>'} (a feed subscribes
 // through window.SemitexaUi.sse), {refuse: true} (the newest open stream fails
 // before it connected, as a 429 does), {connect: true} (the newest open stream
 // connects), {elapse: ms} (the clock moves; timeouts due fire) or {swap: true}
@@ -69,7 +70,13 @@ FakeEventSource.OPEN = 1;
 
 const hugs = [];
 const hug = (body) => { if (body && body.stream) { hugs.push({ op: body.stream.op, feed: body.stream.feed, id: body.stream.subscriptionId }); } return Promise.resolve({ ok: true, status: 200, data: {} }); };
-const fakeWindow = { location: { href: 'http://localhost/', pathname: '/', search: '', hash: '' }, addEventListener() {}, removeEventListener() {} };
+// Every id the runtime mints differs, without the real clock: a distinct byte pattern per call.
+let mints = 0;
+const fakeCrypto = { getRandomValues(bytes) { mints++; for (let i = 0; i < bytes.length; i++) { bytes[i] = (mints * 31 + i) & 0xff; } return bytes; } };
+const fakeWindow = { location: { href: 'http://localhost/', pathname: '/', search: '', hash: '' }, addEventListener() {}, removeEventListener() {}, crypto: fakeCrypto };
+if (typeof scenario.deferred === 'string') {
+    fakeWindow.__SSR_DEFERRED = { requestId: scenario.deferred };
+}
 const fakeMath = Object.create(Math);
 fakeMath.random = () => 0.5; // jitter factor 1.0: the waits are the nominal ones
 
@@ -122,7 +129,7 @@ for (const step of scenario.steps) {
 }
 
 process.stdout.write(JSON.stringify({
-    streams: streams.map((s) => ({ kiss: s.url.includes('/__semitexa_kiss'), live: s.url.includes('mode=live'), closed: s.closed })),
+    streams: streams.map((s) => ({ kiss: s.url.includes('/__semitexa_kiss'), live: s.url.includes('mode=live'), deferred: s.url.includes('deferred_request_id='), closed: s.closed })),
     feeds,
     hugs,
     heard,

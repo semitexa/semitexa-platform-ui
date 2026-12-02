@@ -2139,6 +2139,12 @@ import { withCsrf, mount, envelope, hug } from 'platform-ui/core';
     // each with jitter so the tabs of one address do not come back together.
     // An EventSource cannot read the status, so a 401 is retried too; after
     // KISS_RETRY_ATTEMPTS the feeds stop for good and the page is told.
+    // By SESSION, not url: the page's first stream may carry a deferred
+    // request id (expired after 120 s, then refused whatever the cap), and a
+    // feed subscribed during the wait opens the plain live url; any live
+    // stream of the session that connects ends the wait. The retry opens the
+    // plain live url, which the server admits exactly as the first one: a
+    // live request never takes the deferred door (SseRequestGuard).
     var KISS_RETRY = {};
     var KISS_RETRY_BASE_MS = 30000;
     var KISS_RETRY_MAX_MS = 300000;
@@ -2255,10 +2261,12 @@ import { withCsrf, mount, envelope, hug } from 'platform-ui/core';
                     sincePreviousMs: nowTs - prevTs
                 });
             }
-            // Opened again after a refusal: the feeds paused on it go live.
-            if (KISS_RETRY[url]) {
-                clearTimeout(KISS_RETRY[url].timer);
-                delete KISS_RETRY[url];
+            // A live stream of a session that was refused: the wait ends and
+            // the feeds paused on it go live.
+            var connectedSession = kissSessionOf(url);
+            if (connectedSession !== null && KISS_RETRY[connectedSession] && url.indexOf('mode=' + SSE_TRANSPORT_MODE_LIVE) !== -1) {
+                clearTimeout(KISS_RETRY[connectedSession].timer);
+                delete KISS_RETRY[connectedSession];
                 rehomeSubscriptions();
             }
         });
@@ -2447,8 +2455,8 @@ import { withCsrf, mount, envelope, hug } from 'platform-ui/core';
                 if (failedIdx >= 0) {
                     ATTACHED_SSE_CONNECTIONS.splice(failedIdx, 1);
                 }
-                if (url.indexOf('mode=' + SSE_TRANSPORT_MODE_LIVE) !== -1) {
-                    refusedKissStream(url);
+                if (url.indexOf('mode=' + SSE_TRANSPORT_MODE_LIVE) !== -1 && kissSessionOf(url) !== null) {
+                    refusedKissStream(kissSessionOf(url));
                 } else {
                     failAllSubscriptions();
                 }
@@ -2990,20 +2998,23 @@ import { withCsrf, mount, envelope, hug } from 'platform-ui/core';
     }
 
     /**
-     * The page's live KISS stream was refused before it ever connected: its
-     * feeds pause (each pulls once) and the stream is opened again after a
-     * wait. A refusal while a wait is already running (a feed subscribed in
-     * the meantime opened it at once) only pauses. After KISS_RETRY_ATTEMPTS
-     * every feed stops for good and the page hears it.
+     * A live KISS stream of this session was refused before it ever
+     * connected: its feeds pause (each pulls once) and the plain live stream
+     * is opened again after a wait. A refusal while a wait is already running
+     * (a feed subscribed in the meantime opened it at once) only pauses. A
+     * wait that ends while another live stream of the session is still
+     * opening leaves it to that one. After KISS_RETRY_ATTEMPTS every feed
+     * stops for good and the page hears it.
      */
-    function refusedKissStream(url) {
+    function refusedKissStream(sessionId) {
+        var url = buildKissUrl(sessionId, SSE_TRANSPORT_MODE_LIVE);
         pauseSubscriptions();
-        var retry = KISS_RETRY[url] || (KISS_RETRY[url] = { attempts: 0, timer: null });
+        var retry = KISS_RETRY[sessionId] || (KISS_RETRY[sessionId] = { attempts: 0, timer: null });
         if (retry.timer !== null) {
             return;
         }
         if (retry.attempts >= KISS_RETRY_ATTEMPTS) {
-            delete KISS_RETRY[url];
+            delete KISS_RETRY[sessionId];
             failAllSubscriptions();
             emitTransportEvent('semitexa:ui-sse:unavailable', { url: url, retrying: false, attempts: retry.attempts });
             if (typeof console !== 'undefined' && console.warn) {
@@ -3020,11 +3031,24 @@ import { withCsrf, mount, envelope, hug } from 'platform-ui/core';
         retry.timer = setTimeout(function () {
             retry.timer = null;
             retry.attempts++;
-            if (KISS_RETRY[url] !== retry) {
+            if (KISS_RETRY[sessionId] !== retry || hasLiveSseConnection(sessionId)) {
                 return;
             }
             attachSse({ url: url });
         }, delay);
+    }
+
+    /** The session id a KISS url addresses, or null. */
+    function kissSessionOf(url) {
+        var match = /[?&]session_id=([^&]+)/.exec(url);
+        if (match === null) {
+            return null;
+        }
+        try {
+            return decodeURIComponent(match[1]);
+        } catch (decodeErr) {
+            return null;
+        }
     }
 
     /** The page's KISS stream cannot open: every subscription falls back to pull. */
@@ -3423,12 +3447,10 @@ import { withCsrf, mount, envelope, hug } from 'platform-ui/core';
             delete SSE_LAST_REPLAY_ID[url];
         }
         // A refused stream waiting to be opened again belongs to this page too.
-        Object.keys(KISS_RETRY).forEach(function (retryUrl) {
-            if (retryUrl.indexOf(addressed) !== -1) {
-                clearTimeout(KISS_RETRY[retryUrl].timer);
-                delete KISS_RETRY[retryUrl];
-            }
-        });
+        if (KISS_RETRY[pageStreamSession]) {
+            clearTimeout(KISS_RETRY[pageStreamSession].timer);
+            delete KISS_RETRY[pageStreamSession];
+        }
     }
 
     /**

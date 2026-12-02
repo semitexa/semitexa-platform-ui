@@ -45,11 +45,45 @@ final class EventRuntimeKissRetryAfterRefusalTest extends TestCase
             ['connect' => true],
         ]);
         self::assertCount(3, $seen['streams'], 'opened at once, after 30 s, after 60 more');
-        self::assertSame(['kiss' => true, 'live' => true, 'closed' => false], $seen['streams'][2]);
+        self::assertSame(['kiss' => true, 'live' => true, 'deferred' => false, 'closed' => false], $seen['streams'][2]);
         self::assertSame([['subscribed', false], ['unavailable', true], ['resumed']], $seen['feeds']['grid']);
         self::assertCount(2, $seen['hugs'], 'the resumed feed subscribes again');
         self::assertNotSame($seen['hugs'][0]['id'], $seen['hugs'][1]['id'], 'under a new subscription id');
         self::assertSame([30000, 60000], array_column($this->unavailable($seen), 'retryInMs'));
+        self::assertSame([], $seen['pendingTimeouts']);
+    }
+
+    #[Test]
+    public function a_retry_opens_the_plain_live_stream_not_the_expired_deferred_one(): void
+    {
+        // The page's first stream carries its deferred request id, which the
+        // server refuses after 120 s whatever the cap: a retry replaying it
+        // could never recover (CodeRabbit, platform-ui#108).
+        $seen = $this->pageSees([
+            ['subscribe' => 'grid'],
+            ['refuse' => true],
+            ['elapse' => 30000],
+        ], 'req-abc');
+        self::assertSame([true, false], array_column($seen['streams'], 'deferred'));
+        self::assertSame([true, true], array_column($seen['streams'], 'live'));
+    }
+
+    #[Test]
+    public function a_feed_subscribed_during_the_wait_ends_it_when_its_stream_connects(): void
+    {
+        // The new feed opens the plain live stream at once; its connect is the
+        // session's, so the paused feed resumes and no second stream follows.
+        $seen = $this->pageSees([
+            ['subscribe' => 'grid'],
+            ['refuse' => true],
+            ['subscribe' => 'chart'],
+            ['connect' => true],
+            ['elapse' => 400000],
+        ], 'req-abc');
+        self::assertCount(2, $seen['streams']);
+        self::assertFalse($seen['streams'][1]['closed']);
+        self::assertSame([['subscribed', false], ['unavailable', true], ['resumed']], $seen['feeds']['grid']);
+        self::assertSame([['subscribed', false]], $seen['feeds']['chart']);
         self::assertSame([], $seen['pendingTimeouts']);
     }
 
@@ -85,8 +119,8 @@ final class EventRuntimeKissRetryAfterRefusalTest extends TestCase
     }
 
     /**
-     * @param array{heard: list<array{type: string, retrying?: bool, attempts?: int, retryInMs?: int}>} $seen
-     * @return list<array{type: string, retrying?: bool, attempts?: int, retryInMs?: int}>
+     * @param array{heard: list<array{type: string, retrying: ?bool, attempts: ?int, retryInMs: ?int}>} $seen
+     * @return list<array{type: string, retrying: ?bool, attempts: ?int, retryInMs: ?int}>
      */
     private function unavailable(array $seen): array
     {
@@ -95,9 +129,9 @@ final class EventRuntimeKissRetryAfterRefusalTest extends TestCase
 
     /**
      * @param list<array<string, mixed>> $steps
-     * @return array{streams: list<array{kiss: bool, live: bool, closed: bool}>, feeds: array<string, list<list<mixed>>>, hugs: list<array{op: string, feed: string, id: string}>, heard: list<array{type: string, retrying?: bool, attempts?: int, retryInMs?: int}>, pendingTimeouts: list<int>}
+     * @return array{streams: list<array{kiss: bool, live: bool, deferred: bool, closed: bool}>, feeds: array<string, list<list<mixed>>>, hugs: list<array{op: string, feed: string, id: string}>, heard: list<array{type: string, retrying: ?bool, attempts: ?int, retryInMs: ?int}>, pendingTimeouts: list<int>}
      */
-    private function pageSees(array $steps): array
+    private function pageSees(array $steps, ?string $deferredRequestId = null): array
     {
         // No skip: node is part of the image the framework runs in.
         $node = trim((string) @shell_exec('command -v node 2>/dev/null'));
@@ -105,7 +139,7 @@ final class EventRuntimeKissRetryAfterRefusalTest extends TestCase
 
         $process = proc_open([$node, self::HARNESS], [0 => ['pipe', 'r'], 1 => ['pipe', 'w'], 2 => ['pipe', 'w']], $pipes);
         self::assertIsResource($process, 'could not start node');
-        fwrite($pipes[0], json_encode(['runtime' => self::RUNTIME, 'steps' => $steps], \JSON_THROW_ON_ERROR));
+        fwrite($pipes[0], json_encode(['runtime' => self::RUNTIME, 'steps' => $steps] + ($deferredRequestId !== null ? ['deferred' => $deferredRequestId] : []), \JSON_THROW_ON_ERROR));
         fclose($pipes[0]);
         $stdout = (string) stream_get_contents($pipes[1]);
         $stderr = (string) stream_get_contents($pipes[2]);
@@ -121,7 +155,7 @@ final class EventRuntimeKissRetryAfterRefusalTest extends TestCase
             $seen['heard'][$i] += ['retrying' => null, 'attempts' => null, 'retryInMs' => null];
         }
 
-        /** @var array{streams: list<array{kiss: bool, live: bool, closed: bool}>, feeds: array<string, list<list<mixed>>>, hugs: list<array{op: string, feed: string, id: string}>, heard: list<array{type: string, retrying?: bool, attempts?: int, retryInMs?: int}>, pendingTimeouts: list<int>} $seen */
+        /** @var array{streams: list<array{kiss: bool, live: bool, deferred: bool, closed: bool}>, feeds: array<string, list<list<mixed>>>, hugs: list<array{op: string, feed: string, id: string}>, heard: list<array{type: string, retrying: ?bool, attempts: ?int, retryInMs: ?int}>, pendingTimeouts: list<int>} $seen */
         return $seen;
     }
 }
