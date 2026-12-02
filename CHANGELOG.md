@@ -5,6 +5,17 @@ Changes to `semitexa/platform-ui` that a consuming application can notice. Secti
 next release tag. This file is machine-read by `update:changelog` and the OS
 "What's new" surface — keep entries short and operator-facing.
 
+## Unreleased
+
+### Fixed
+- A live page whose stream the server refused before it connected (a 429 at
+  `SSE_MAX_CONN_PER_IP`: visitors behind one NAT share it) no longer stops
+  updating for good after one pull. Its feeds pull, the stream opens again
+  after 30 s, then 1, 2, 4 and 5 min (with jitter), and the feeds go live once
+  it connects. After six refused retries the feeds stop and the page hears
+  `semitexa:ui-sse:unavailable` with `retrying: false`; each wait is announced
+  with `retrying: true` and `retryInMs`.
+
 ## 2026.11.25.0522 — 2026-11-25
 
 ### Fixed

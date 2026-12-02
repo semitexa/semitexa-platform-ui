@@ -1,0 +1,127 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Semitexa\PlatformUi\Tests\Unit\Event;
+
+use PHPUnit\Framework\Attributes\Test;
+use PHPUnit\Framework\TestCase;
+
+/**
+ * tk-live-page-stops-updating-silently-after-a-429-stream: a live page whose
+ * KISS stream the server refused before it connected (a 429 at the per-address
+ * cap) pulled its feeds once and never updated again, with only a console
+ * error. It now pauses the feeds (they pull), opens the stream again after the
+ * server's Retry-After (30 s, then doubling up to 5 min), resumes the feeds on
+ * a fresh subscription once it connects, and after six retries stops for good
+ * and says so.
+ *
+ * node runs the shipped event-runtime.js over a recording DOM
+ * (tests/Support/kiss-retry-harness.mjs).
+ */
+final class EventRuntimeKissRetryAfterRefusalTest extends TestCase
+{
+    private const HARNESS = __DIR__ . '/../../Support/kiss-retry-harness.mjs';
+    private const RUNTIME = __DIR__ . '/../../../src/Application/Static/js/event-runtime.js';
+
+    #[Test]
+    public function a_refused_stream_is_opened_again_and_its_feeds_go_live(): void
+    {
+        $seen = $this->pageSees([
+            ['subscribe' => 'grid'],
+            ['refuse' => true],
+            ['elapse' => 29000],
+        ]);
+        self::assertSame([['subscribed', false], ['unavailable', true]], $seen['feeds']['grid'], 'the feed pauses and pulls; it is not dropped');
+        self::assertCount(1, $seen['streams'], 'nothing reopens before the server\'s Retry-After');
+        self::assertSame([1000], $seen['pendingTimeouts'], 'the retry is due at 30 s');
+
+        $seen = $this->pageSees([
+            ['subscribe' => 'grid'],
+            ['refuse' => true],
+            ['elapse' => 30000],
+            ['refuse' => true],
+            ['elapse' => 60000],
+            ['connect' => true],
+        ]);
+        self::assertCount(3, $seen['streams'], 'opened at once, after 30 s, after 60 more');
+        self::assertSame(['kiss' => true, 'live' => true, 'closed' => false], $seen['streams'][2]);
+        self::assertSame([['subscribed', false], ['unavailable', true], ['resumed']], $seen['feeds']['grid']);
+        self::assertCount(2, $seen['hugs'], 'the resumed feed subscribes again');
+        self::assertNotSame($seen['hugs'][0]['id'], $seen['hugs'][1]['id'], 'under a new subscription id');
+        self::assertSame([30000, 60000], array_column($this->unavailable($seen), 'retryInMs'));
+        self::assertSame([], $seen['pendingTimeouts']);
+    }
+
+    #[Test]
+    public function after_six_retries_the_feeds_stop_and_the_page_hears_it(): void
+    {
+        $steps = [['subscribe' => 'grid'], ['refuse' => true]];
+        for ($i = 0; $i < 6; $i++) {
+            $steps[] = ['elapse' => 300000];
+            $steps[] = ['refuse' => true];
+        }
+        $steps[] = ['elapse' => 600000];
+        $seen = $this->pageSees($steps);
+
+        self::assertCount(7, $seen['streams'], 'the first open and six retries, then no more');
+        self::assertSame([30000, 60000, 120000, 240000, 300000, 300000, null], array_column($this->unavailable($seen), 'retryInMs'));
+        $last = $this->unavailable($seen)[6];
+        self::assertFalse($last['retrying']);
+        self::assertSame([['subscribed', false], ['unavailable', true], ['unavailable', false]], $seen['feeds']['grid'], 'dropped for good at the end');
+        self::assertSame([], $seen['pendingTimeouts']);
+    }
+
+    #[Test]
+    public function a_shell_navigation_cancels_the_old_page_retry(): void
+    {
+        $seen = $this->pageSees([
+            ['subscribe' => 'grid'],
+            ['refuse' => true],
+            ['swap' => true],
+            ['elapse' => 1],
+        ]);
+        self::assertSame([], $seen['pendingTimeouts'], 'the old page\'s wait is cleared with its streams');
+    }
+
+    /**
+     * @param array{heard: list<array{type: string, retrying?: bool, attempts?: int, retryInMs?: int}>} $seen
+     * @return list<array{type: string, retrying?: bool, attempts?: int, retryInMs?: int}>
+     */
+    private function unavailable(array $seen): array
+    {
+        return array_values(array_filter($seen['heard'], static fn (array $e): bool => $e['type'] === 'semitexa:ui-sse:unavailable'));
+    }
+
+    /**
+     * @param list<array<string, mixed>> $steps
+     * @return array{streams: list<array{kiss: bool, live: bool, closed: bool}>, feeds: array<string, list<list<mixed>>>, hugs: list<array{op: string, feed: string, id: string}>, heard: list<array{type: string, retrying?: bool, attempts?: int, retryInMs?: int}>, pendingTimeouts: list<int>}
+     */
+    private function pageSees(array $steps): array
+    {
+        // No skip: node is part of the image the framework runs in.
+        $node = trim((string) @shell_exec('command -v node 2>/dev/null'));
+        self::assertNotSame('', $node, 'node is required to run event-runtime.js; the framework image ships it.');
+
+        $process = proc_open([$node, self::HARNESS], [0 => ['pipe', 'r'], 1 => ['pipe', 'w'], 2 => ['pipe', 'w']], $pipes);
+        self::assertIsResource($process, 'could not start node');
+        fwrite($pipes[0], json_encode(['runtime' => self::RUNTIME, 'steps' => $steps], \JSON_THROW_ON_ERROR));
+        fclose($pipes[0]);
+        $stdout = (string) stream_get_contents($pipes[1]);
+        $stderr = (string) stream_get_contents($pipes[2]);
+        fclose($pipes[1]);
+        fclose($pipes[2]);
+        $exit = proc_close($process);
+
+        $seen = json_decode($stdout, true);
+        self::assertTrue($exit === 0 && is_array($seen), "the runtime harness failed (exit {$exit}).\nstdout: {$stdout}\nstderr: {$stderr}");
+
+        // json_decode drops keys a frame did not carry; read them as null.
+        foreach ($seen['heard'] as $i => $event) {
+            $seen['heard'][$i] += ['retrying' => null, 'attempts' => null, 'retryInMs' => null];
+        }
+
+        /** @var array{streams: list<array{kiss: bool, live: bool, closed: bool}>, feeds: array<string, list<list<mixed>>>, hugs: list<array{op: string, feed: string, id: string}>, heard: list<array{type: string, retrying?: bool, attempts?: int, retryInMs?: int}>, pendingTimeouts: list<int>} $seen */
+        return $seen;
+    }
+}
