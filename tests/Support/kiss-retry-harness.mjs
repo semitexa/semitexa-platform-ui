@@ -1,11 +1,14 @@
 // Runs the SHIPPED event-runtime.js on a live page whose KISS stream the
 // server refuses, for EventRuntimeKissRetryAfterRefusalTest.
-// stdin: {runtime, steps, deferred?}; deferred is the page's deferred request
-// id (its first stream carries it). A step is {subscribe: '<feed>'} (a feed subscribes
+// stdin: {runtime, steps, deferred?, mode?}; deferred is the page's deferred
+// request id (its first stream carries it), mode the page's transport mode
+// (live by default). A step is {subscribe: '<feed>'} (a feed subscribes
 // through window.SemitexaUi.sse), {refuse: true} (the newest open stream fails
 // before it connected, as a 429 does), {connect: true} (the newest open stream
 // connects), {elapse: ms} (the clock moves; timeouts due fire) or {swap: true}
-// (a shell navigation swapped the page in).
+// (a shell navigation swapped the page in), {dispatched: true} (a UI event's
+// answer streamed a patch: a drain page opens its drain) or {close: true} (the
+// newest open stream gets the server's `close` frame).
 // stdout: the streams the page opened (url, closed), what each feed heard
 // (unavailable with its paused flag, resumed), the stream controls posted
 // through HUG, the transport events the page heard, and the timeouts left.
@@ -29,7 +32,7 @@ class FakeEvent {
 const docListeners = {};
 const heard = [];
 const meta = (content) => ({ getAttribute: (n) => (n === 'content' ? content : null) });
-const metas = { 'semitexa-ui-sse-session': meta(SESSION), 'semitexa-ui-transport-mode': meta('live') };
+const metas = { 'semitexa-ui-sse-session': meta(SESSION), 'semitexa-ui-transport-mode': meta(scenario.mode || 'live') };
 const stubElement = () => ({
     addEventListener() {}, removeEventListener() {}, appendChild() {}, setAttribute() {}, getAttribute() { return null; },
     querySelector() { return null; }, querySelectorAll() { return []; }, contains() { return false; }, children: [], style: {},
@@ -112,6 +115,11 @@ for (const step of scenario.steps) {
         if (!s) { throw new Error('no open stream to connect'); }
         s.readyState = 1;
         (s.listeners.connected || []).forEach((fn) => fn({ data: '{}' }));
+    } else if (step.dispatched) {
+        fakeDocument.dispatchEvent(new FakeEvent('semitexa:ui-event:dispatched', { detail: { response: { streamedPatchCount: 1 } } }));
+    } else if (step.close) {
+        const s = newestOpen();
+        (s.listeners.close || []).forEach((fn) => fn({ data: '{}' }));
     } else if (step.swap) {
         fakeDocument.dispatchEvent(new FakeEvent('semitexa:navigation:swapped'));
     } else if (step.elapse) {

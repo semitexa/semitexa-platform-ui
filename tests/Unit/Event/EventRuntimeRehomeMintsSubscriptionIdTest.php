@@ -171,6 +171,7 @@ final class EventRuntimeRehomeMintsSubscriptionIdTest extends TestCase
             var minted = 0;
             var posts = [];
             var SSE_SUBSCRIPTIONS = {};
+            var KISS_RETRY = {}; // no refused live stream is waiting here
             function EventSource() {}
             function fetch() {}
             function readPageSseSessionId() { return session; }

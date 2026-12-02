@@ -3083,6 +3083,13 @@ import { withCsrf, mount, envelope, hug } from 'platform-ui/core';
                 if (s.session !== null && s.session !== sessionId) {
                     continue;
                 }
+                // Paused because this session's live stream was refused: another
+                // stream's reconnect (a drain) is not the live one. Marked live
+                // here it would never hear onResumed, and the live connect that
+                // ends the wait would find nothing paused to move.
+                if (s.session === null && KISS_RETRY[sessionId]) {
+                    continue;
+                }
                 s.session = sessionId;
                 postStreamControl('subscribe', s.feed, s.params, sessionId, id, s.patches === true);
             }

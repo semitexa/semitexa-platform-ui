@@ -88,6 +88,30 @@ final class EventRuntimeKissRetryAfterRefusalTest extends TestCase
     }
 
     #[Test]
+    public function a_drain_reconnecting_during_the_wait_leaves_the_paused_feed_to_the_live_stream(): void
+    {
+        // A drain page: the feed forces a live stream, which is refused. Two
+        // streamed answers open the drain twice, and its second `connected` is
+        // a reconnect: it used to mark the paused feed live with no onResumed,
+        // and the live connect then found nothing paused to move (Fable).
+        $seen = $this->pageSees([
+            ['subscribe' => 'grid'],
+            ['refuse' => true],
+            ['dispatched' => true],
+            ['connect' => true],
+            ['close' => true],
+            ['dispatched' => true],
+            ['connect' => true],
+            ['elapse' => 30000],
+            ['connect' => true],
+        ], null, 'drain');
+        self::assertSame([true, false, false, true], array_column($seen['streams'], 'live'), 'live refused, the drain twice, then the live retry');
+        self::assertSame([['subscribed', false], ['unavailable', true], ['resumed']], $seen['feeds']['grid']);
+        self::assertCount(2, $seen['hugs']);
+        self::assertNotSame($seen['hugs'][0]['id'], $seen['hugs'][1]['id'], 'subscribed again on the live stream, under a new id');
+    }
+
+    #[Test]
     public function after_six_retries_the_feeds_stop_and_the_page_hears_it(): void
     {
         $steps = [['subscribe' => 'grid'], ['refuse' => true]];
@@ -131,7 +155,7 @@ final class EventRuntimeKissRetryAfterRefusalTest extends TestCase
      * @param list<array<string, mixed>> $steps
      * @return array{streams: list<array{kiss: bool, live: bool, deferred: bool, closed: bool}>, feeds: array<string, list<list<mixed>>>, hugs: list<array{op: string, feed: string, id: string}>, heard: list<array{type: string, retrying: ?bool, attempts: ?int, retryInMs: ?int}>, pendingTimeouts: list<int>}
      */
-    private function pageSees(array $steps, ?string $deferredRequestId = null): array
+    private function pageSees(array $steps, ?string $deferredRequestId = null, string $mode = 'live'): array
     {
         // No skip: node is part of the image the framework runs in.
         $node = trim((string) @shell_exec('command -v node 2>/dev/null'));
@@ -139,7 +163,7 @@ final class EventRuntimeKissRetryAfterRefusalTest extends TestCase
 
         $process = proc_open([$node, self::HARNESS], [0 => ['pipe', 'r'], 1 => ['pipe', 'w'], 2 => ['pipe', 'w']], $pipes);
         self::assertIsResource($process, 'could not start node');
-        fwrite($pipes[0], json_encode(['runtime' => self::RUNTIME, 'steps' => $steps] + ($deferredRequestId !== null ? ['deferred' => $deferredRequestId] : []), \JSON_THROW_ON_ERROR));
+        fwrite($pipes[0], json_encode(['runtime' => self::RUNTIME, 'steps' => $steps] + ($deferredRequestId !== null ? ['deferred' => $deferredRequestId] : []) + ['mode' => $mode], \JSON_THROW_ON_ERROR));
         fclose($pipes[0]);
         $stdout = (string) stream_get_contents($pipes[1]);
         $stderr = (string) stream_get_contents($pipes[2]);
