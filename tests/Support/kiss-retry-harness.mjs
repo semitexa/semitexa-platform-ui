@@ -1,0 +1,145 @@
+// Runs the SHIPPED event-runtime.js on a live page whose KISS stream the
+// server refuses, for EventRuntimeKissRetryAfterRefusalTest.
+// stdin: {runtime, steps, deferred?, mode?}; deferred is the page's deferred
+// request id (its first stream carries it), mode the page's transport mode
+// (live by default). A step is {subscribe: '<feed>'} (a feed subscribes
+// through window.SemitexaUi.sse), {refuse: true} (the newest open stream fails
+// before it connected, as a 429 does), {connect: true} (the newest open stream
+// connects), {elapse: ms} (the clock moves; timeouts due fire) or {swap: true}
+// (a shell navigation swapped the page in), {dispatched: true} (a UI event's
+// answer streamed a patch: a drain page opens its drain) or {close: true} (the
+// newest open stream gets the server's `close` frame).
+// stdout: the streams the page opened (url, closed), what each feed heard
+// (unavailable with its paused flag, resumed), the stream controls posted
+// through HUG, the transport events the page heard, and the timeouts left.
+import { readFileSync } from 'node:fs';
+
+const scenario = JSON.parse(readFileSync(0, 'utf8'));
+const SESSION = 'sess_harness';
+
+let clock = 1000;
+let timerId = 0;
+let timeouts = [];
+const fakeSetTimeout = (fn, ms) => { timeouts.push({ id: ++timerId, at: clock + (ms || 0), fn }); return timerId; };
+const fakeClearTimeout = (id) => { timeouts = timeouts.filter((t) => t.id !== id); };
+
+class FakeEvent {
+    constructor(type, init = {}) { this.type = type; this.detail = init.detail; this.bubbles = !!init.bubbles; }
+    preventDefault() {}
+    stopPropagation() {}
+}
+
+const docListeners = {};
+const heard = [];
+const meta = (content) => ({ getAttribute: (n) => (n === 'content' ? content : null) });
+const metas = { 'semitexa-ui-sse-session': meta(SESSION), 'semitexa-ui-transport-mode': meta(scenario.mode || 'live') };
+const stubElement = () => ({
+    addEventListener() {}, removeEventListener() {}, appendChild() {}, setAttribute() {}, getAttribute() { return null; },
+    querySelector() { return null; }, querySelectorAll() { return []; }, contains() { return false; }, children: [], style: {},
+});
+const fakeDocument = {
+    readyState: 'complete',
+    visibilityState: 'visible',
+    hidden: false,
+    body: stubElement(),
+    documentElement: stubElement(),
+    head: stubElement(),
+    addEventListener(type, fn) { (docListeners[type] ||= []).push(fn); },
+    removeEventListener(type, fn) { docListeners[type] = (docListeners[type] || []).filter((f) => f !== fn); },
+    dispatchEvent(ev) {
+        if (ev.type.startsWith('semitexa:ui-sse:')) {
+            const d = ev.detail || {};
+            heard.push({ type: ev.type, retrying: d.retrying, attempts: d.attempts, retryInMs: d.retryInMs });
+        }
+        (docListeners[ev.type] || []).slice().forEach((fn) => fn(ev));
+        return true;
+    },
+    querySelector(sel) {
+        const m = /meta\[name="([^"]+)"\]/.exec(sel);
+        return m && metas[m[1]] ? metas[m[1]] : null;
+    },
+    querySelectorAll() { return []; },
+    createElement: stubElement,
+    getElementById() { return null; },
+};
+
+const streams = [];
+class FakeEventSource {
+    constructor(url) { this.url = url; this.listeners = {}; this.closed = false; this.readyState = 0; this.onerror = null; this.onmessage = null; streams.push(this); }
+    addEventListener(type, fn) { (this.listeners[type] ||= []).push(fn); }
+    close() { this.closed = true; this.readyState = 2; }
+}
+FakeEventSource.OPEN = 1;
+
+const hugs = [];
+const hug = (body) => { if (body && body.stream) { hugs.push({ op: body.stream.op, feed: body.stream.feed, id: body.stream.subscriptionId }); } return Promise.resolve({ ok: true, status: 200, data: {} }); };
+// Every id the runtime mints differs, without the real clock: a distinct byte pattern per call.
+let mints = 0;
+const fakeCrypto = { getRandomValues(bytes) { mints++; for (let i = 0; i < bytes.length; i++) { bytes[i] = (mints * 31 + i) & 0xff; } return bytes; } };
+const fakeWindow = { location: { href: 'http://localhost/', pathname: '/', search: '', hash: '' }, addEventListener() {}, removeEventListener() {}, crypto: fakeCrypto };
+if (typeof scenario.deferred === 'string') {
+    fakeWindow.__SSR_DEFERRED = { requestId: scenario.deferred };
+}
+const fakeMath = Object.create(Math);
+fakeMath.random = () => 0.5; // jitter factor 1.0: the waits are the nominal ones
+
+const source = readFileSync(scenario.runtime, 'utf8')
+    .replace(/^import\s[^;]+;\s*$/m, '')
+    .replace(/^export\s[^\n]*$/gm, '');
+if (/^\s*(import|export)\s/m.test(source)) { throw new Error('the runtime has an import or export this harness does not handle'); }
+new Function(
+    'withCsrf', 'mount', 'envelope', 'hug', 'window', 'document', 'Event', 'CustomEvent', 'EventSource', 'Math', 'setTimeout', 'clearTimeout', 'MutationObserver', 'fetch',
+    source,
+)((opts) => opts, () => ({}), (x) => x, hug, fakeWindow, fakeDocument, FakeEvent, FakeEvent, FakeEventSource, fakeMath, fakeSetTimeout, fakeClearTimeout, undefined, () => Promise.resolve({ ok: true, status: 200, text: () => Promise.resolve('') }));
+
+const feeds = {};
+const newestOpen = () => [...streams].reverse().find((s) => !s.closed);
+const settle = () => new Promise((resolve) => setImmediate(resolve));
+
+for (const step of scenario.steps) {
+    if (step.subscribe) {
+        const name = step.subscribe;
+        feeds[name] = [];
+        const handle = fakeWindow.SemitexaUi.sse.subscribe(
+            { feed: name }, {}, () => {},
+            (paused) => feeds[name].push(['unavailable', paused]),
+            () => feeds[name].push(['resumed']),
+        );
+        feeds[name].push(['subscribed', handle.degraded]);
+    } else if (step.refuse) {
+        const s = newestOpen();
+        if (!s) { throw new Error('no open stream to refuse'); }
+        s.onerror && s.onerror(new FakeEvent('error'));
+    } else if (step.connect) {
+        const s = newestOpen();
+        if (!s) { throw new Error('no open stream to connect'); }
+        s.readyState = 1;
+        (s.listeners.connected || []).forEach((fn) => fn({ data: '{}' }));
+    } else if (step.dispatched) {
+        fakeDocument.dispatchEvent(new FakeEvent('semitexa:ui-event:dispatched', { detail: { response: { streamedPatchCount: 1 } } }));
+    } else if (step.close) {
+        const s = newestOpen();
+        (s.listeners.close || []).forEach((fn) => fn({ data: '{}' }));
+    } else if (step.swap) {
+        fakeDocument.dispatchEvent(new FakeEvent('semitexa:navigation:swapped'));
+    } else if (step.elapse) {
+        const until = clock + step.elapse;
+        for (let due = timeouts.filter((t) => t.at <= until); due.length; due = timeouts.filter((t) => t.at <= until)) {
+            const next = due.sort((a, b) => a.at - b.at)[0];
+            clock = next.at;
+            fakeClearTimeout(next.id);
+            next.fn();
+            await settle();
+        }
+        clock = until;
+    }
+    await settle();
+}
+
+process.stdout.write(JSON.stringify({
+    streams: streams.map((s) => ({ kiss: s.url.includes('/__semitexa_kiss'), live: s.url.includes('mode=live'), deferred: s.url.includes('deferred_request_id='), closed: s.closed })),
+    feeds,
+    hugs,
+    heard,
+    pendingTimeouts: timeouts.map((t) => t.at - clock),
+}));
