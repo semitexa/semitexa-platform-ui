@@ -2457,7 +2457,10 @@ import { withCsrf, mount, envelope, hug } from 'platform-ui/core';
                 }
                 if (url.indexOf('mode=' + SSE_TRANSPORT_MODE_LIVE) !== -1 && kissSessionOf(url) !== null) {
                     refusedKissStream(kissSessionOf(url));
-                } else {
+                } else if (kissSessionOf(url) === null || !KISS_RETRY[kissSessionOf(url)]) {
+                    // A drain refused while the session's live stream waits to
+                    // be opened again leaves the feeds to that retry: dropped
+                    // here, they could not resume when it connects.
                     failAllSubscriptions();
                 }
             }

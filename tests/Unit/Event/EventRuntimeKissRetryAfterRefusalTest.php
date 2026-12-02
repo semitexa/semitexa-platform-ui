@@ -112,6 +112,23 @@ final class EventRuntimeKissRetryAfterRefusalTest extends TestCase
     }
 
     #[Test]
+    public function a_drain_refused_during_the_wait_leaves_the_paused_feed_to_the_live_retry(): void
+    {
+        // CodeRabbit, platform-ui#108 round 2: the drain's own refusal dropped
+        // every feed, the paused one too, so the live retry found none to resume.
+        $seen = $this->pageSees([
+            ['subscribe' => 'grid'],
+            ['refuse' => true],
+            ['dispatched' => true],
+            ['refuse' => true],
+            ['elapse' => 30000],
+            ['connect' => true],
+        ], null, 'drain');
+        self::assertSame([true, false, true], array_column($seen['streams'], 'live'), 'live refused, the drain refused, then the live retry');
+        self::assertSame([['subscribed', false], ['unavailable', true], ['resumed']], $seen['feeds']['grid']);
+    }
+
+    #[Test]
     public function after_six_retries_the_feeds_stop_and_the_page_hears_it(): void
     {
         $steps = [['subscribe' => 'grid'], ['refuse' => true]];
