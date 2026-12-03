@@ -2,7 +2,7 @@
 
 declare(strict_types=1);
 
-namespace Semitexa\PlatformUi\Application\Service\Submit\Auth;
+namespace Semitexa\PlatformUi\Application\Ui\Form\Auth;
 
 use Semitexa\Core\Attribute\AsService;
 use Semitexa\Core\Attribute\Config;
@@ -93,6 +93,8 @@ final class ForgotPasswordAction implements UiFormSubmitActionInterface
      * Runs $work and answers what it threw, or null: once it is done, or once
      * $seconds have passed inside the server, when it goes on in its own
      * coroutine with the request's context and a later failure is logged.
+     *
+     * @param \Closure(): mixed $work
      */
     private static function within(float $seconds, \Closure $work): ?\Throwable
     {
@@ -113,6 +115,7 @@ final class ForgotPasswordAction implements UiFormSubmitActionInterface
             // a request's coroutines for its grace and cancelled this one at
             // once, after the visitor was told a link was on its way.
             $cid = Coroutine::getCid();
+            $cid = is_int($cid) ? $cid : -1;
             InFlightRequests::enter($cid);
             try {
                 CarriedContext::runWith($context, $work);

@@ -2,7 +2,7 @@
 
 declare(strict_types=1);
 
-namespace Semitexa\PlatformUi\Application\Service\Submit\Auth;
+namespace Semitexa\PlatformUi\Application\Ui\Form\Auth;
 
 use Semitexa\Core\Attribute\AsService;
 use Semitexa\Core\Attribute\ExecutionScoped;
@@ -39,20 +39,26 @@ final class ResetPasswordAction implements UiFormSubmitActionInterface
 
     public function handle(UiFormSubmitActionContext $context): UiFormSubmitActionResult
     {
-        $password = (string) ($context->values['password'] ?? '');
-        if ($password !== (string) ($context->values['password_confirmation'] ?? $password)) {
+        $password = self::text($context->values['password'] ?? '');
+        if ($password !== self::text($context->values['password_confirmation'] ?? $password)) {
             return UiFormSubmitActionResult::rejected('The two passwords do not match.')
                 ->withFieldErrors(['password_confirmation' => 'The two passwords do not match.']);
         }
 
-        $result = $this->resets->reset((string) ($context->props['token'] ?? ''), $password);
+        $result = $this->resets->reset(self::text($context->props['token'] ?? ''), $password);
 
         return match ($result->outcome) {
-            PasswordResetOutcome::Reset => self::done((string) ($context->props['signInHref'] ?? '')),
+            PasswordResetOutcome::Reset => self::done(self::text($context->props['signInHref'] ?? '')),
             PasswordResetOutcome::PasswordRejected => UiFormSubmitActionResult::rejected('Choose another password.')
                 ->withFieldErrors(['password' => (string) $result->passwordProblem]),
             PasswordResetOutcome::InvalidToken => UiFormSubmitActionResult::rejected('This link has expired or was already used. Ask for a new one.'),
         };
+    }
+
+    /** A submitted value or prop as text: a string or number as written, anything else empty. */
+    private static function text(mixed $value): string
+    {
+        return is_string($value) || is_int($value) || is_float($value) ? (string) $value : '';
     }
 
     private static function done(string $signInHref): UiFormSubmitActionResult
