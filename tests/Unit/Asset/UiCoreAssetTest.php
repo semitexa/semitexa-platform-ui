@@ -41,6 +41,17 @@ final class UiCoreAssetTest extends TestCase
     }
 
     #[Test]
+    public function the_request_limit_is_read_under_the_shadow_host_name_too(): void
+    {
+        // semitexa/ssr writes `request-max` on a shadow host and
+        // `semitexa-request-max` everywhere else; the file check needs either.
+        self::assertStringContainsString(
+            'document.querySelector(\'meta[name="request-max"], meta[name="semitexa-request-max"]\')',
+            self::coreSource(),
+        );
+    }
+
+    #[Test]
     public function the_core_exists_at_the_documented_path(): void
     {
         self::assertFileExists(

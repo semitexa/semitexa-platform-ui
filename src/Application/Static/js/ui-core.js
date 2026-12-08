@@ -256,13 +256,14 @@
     // before any handler runs, and the browser reports only a dropped
     // connection, so a photo from a phone would simply never arrive. The page
     // carries the limit (<meta name="semitexa-request-max">, written by the
-    // SSR head); choosing files that would not fit, or submitting them, makes
+    // SSR head; `request-max` on a shadow host, where no name may say which
+    // framework built the page); choosing files that would not fit, or submitting them, makes
     // the file input invalid with a message saying so. Upload fields
     // ([data-ui-upload]) send each file on its own and check their own limit.
     var REQUEST_FRAMING_BYTES = 16384;
 
     function requestFileCeiling() {
-        var meta = document.querySelector('meta[name="semitexa-request-max"]');
+        var meta = document.querySelector('meta[name="request-max"], meta[name="semitexa-request-max"]');
         var limit = meta ? parseInt(meta.getAttribute('content') || '', 10) : 0;
         return limit > REQUEST_FRAMING_BYTES ? limit - REQUEST_FRAMING_BYTES : 0;
     }
