@@ -7,12 +7,7 @@ namespace Semitexa\PlatformUi\Application\Console\Command\Skins;
 use Semitexa\Core\Attribute\AsCommand;
 use Semitexa\Core\Attribute\InjectAsReadonly;
 use Semitexa\Core\Support\ProjectRoot;
-use Semitexa\Llm\Attribute\AsAiSkill;
 use Semitexa\Llm\Domain\Contract\LlmProviderInterface;
-use Semitexa\Llm\Domain\Enum\AiArgumentPolicy;
-use Semitexa\Llm\Domain\Enum\AiConfirmationMode;
-use Semitexa\Llm\Domain\Enum\AiExecutionKind;
-use Semitexa\Llm\Domain\Enum\AiRiskLevel;
 use Semitexa\PlatformUi\Application\Service\SkinResolver\Llm\PromptResolverFactory;
 use Semitexa\PlatformUi\Application\Service\SkinResolver\Llm\ResolutionResult;
 use Semitexa\Theme\Application\Service\Skin\KnobResolver;
@@ -26,27 +21,26 @@ use Symfony\Component\Console\Input\InputArgument;
 use Symfony\Component\Console\Input\InputInterface;
 use Symfony\Component\Console\Input\InputOption;
 use Symfony\Component\Console\Output\OutputInterface;
+use Semitexa\Core\Tool\AsTool;
+use Semitexa\Core\Tool\ToolConfirmation;
 
 #[AsCommand(
     name: 'skins:generate',
     description: 'Generate a semantic skin from a primary color hex (seed mode) or a natural-language prompt (LLM mode). Writes both light and dark mode tokens to src/skins/.',
 )]
-#[AsAiSkill(
-    allowed: true,
+#[AsTool(
     summary: 'Generate a UI skin (semantic color palette) from a primary hex color or a natural-language description of a mood. Always produces both light and dark mode tokens.',
     useWhen: 'user asks for a new theme, skin, palette, or color scheme — either in prose ("створи скін про море і захід сонця", "make a playful startup theme") or with an explicit hex color.',
     avoidWhen: 'user wants to tweak a single token value directly, switch an existing skin, or query which skins are installed (use skins:list or skins:inspect instead).',
-    riskLevel: AiRiskLevel::Low,
-    confirmation: AiConfirmationMode::WhenMutating,
+    destructive: false,
+    confirmation: ToolConfirmation::WhenMutating,
     supportsDryRun: true,
-    argumentPolicy: AiArgumentPolicy::Allowlisted,
     exposeArguments: ['algorithm', 'hex', 'prompt', 'name', 'write'],
     requiredArguments: [],
-    executionKind: AiExecutionKind::DirectCommand,
-    channels: ['console'],
     // --write puts a skin into the install, for every site, and each prompt
     // is a paid model call.
     operatorOnly: true,
+    allowed: true,
 )]
 final class GenerateSkinCommand extends Command
 {

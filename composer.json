@@ -39,9 +39,9 @@
         "semitexa": {
             "floors": {
                 "semitexa/cache": "2026.11.10.0849",
-                "semitexa/core": "2026.11.04.1744",
+                "semitexa/core": "next",
                 "semitexa/ssr": "2026.11.06.0513",
-                "semitexa/llm": "2026.10.29.1052",
+                "semitexa/llm": "next",
                 "semitexa/theme": "2026.10.14.0919",
                 "semitexa/platform-user": "2026.10.29.1052",
                 "semitexa/orm": "2026.11.25.1338"
