@@ -6,38 +6,32 @@ namespace Semitexa\PlatformUi\Application\Console\Command\Skins;
 
 use Semitexa\Core\Attribute\AsCommand;
 use Semitexa\Core\Attribute\InjectAsReadonly;
-use Semitexa\Llm\Attribute\AsAiSkill;
 use Semitexa\Llm\Domain\Contract\LlmProviderInterface;
-use Semitexa\Llm\Domain\Enum\AiArgumentPolicy;
-use Semitexa\Llm\Domain\Enum\AiConfirmationMode;
-use Semitexa\Llm\Domain\Enum\AiExecutionKind;
-use Semitexa\Llm\Domain\Enum\AiRiskLevel;
 use Semitexa\PlatformUi\Application\Service\SkinResolver\Llm\PromptResolverFactory;
 use Symfony\Component\Console\Command\Command;
 use Symfony\Component\Console\Input\InputArgument;
 use Symfony\Component\Console\Input\InputInterface;
 use Symfony\Component\Console\Input\InputOption;
 use Symfony\Component\Console\Output\OutputInterface;
+use Semitexa\Core\Tool\AsTool;
+use Semitexa\Core\Tool\ToolConfirmation;
 
 #[AsCommand(
     name: 'skins:explain-prompt',
     description: 'Show how the LLM skill resolves a natural-language prompt into skin seed parameters, without generating CSS.',
 )]
-#[AsAiSkill(
-    allowed: true,
+#[AsTool(
     summary: 'Explain how a natural-language prompt would be resolved into skin seed parameters, without writing any files.',
     useWhen: 'user wants to preview what colors a prompt would produce before committing to generate a skin.',
     avoidWhen: 'user has already decided to generate — use skins:generate --prompt directly.',
-    riskLevel: AiRiskLevel::Low,
-    confirmation: AiConfirmationMode::Never,
+    destructive: false,
+    confirmation: ToolConfirmation::Never,
     supportsDryRun: false,
-    argumentPolicy: AiArgumentPolicy::Allowlisted,
     exposeArguments: ['prompt'],
     requiredArguments: ['prompt'],
-    executionKind: AiExecutionKind::DirectCommand,
-    channels: ['console'],
     // A paid model call, for the skins only the operator writes.
     operatorOnly: true,
+    allowed: true,
 )]
 final class ExplainPromptCommand extends Command
 {
