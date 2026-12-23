@@ -160,7 +160,7 @@ import { withCsrf, openFeedChannel, mount } from 'platform-ui/core';
     // their light hex fallbacks always won — and controls without a background
     // took the browser's grey in dark mode.
     // ------------------------------------------------------------------
-    var TH_STYLE = 'text-align:left;padding:0.5rem 0.75rem;font-size:0.75rem;letter-spacing:0.04em;text-transform:uppercase;';
+    var TH_STYLE = 'text-align:left;padding:0.5rem 0.75rem;font-size:0.8125rem;font-weight:500;';
     var TD_STYLE = 'padding:0.5rem 0.75rem;font-size:0.8125rem;';
     var BUTTON_STYLE = 'padding:0.25rem 0.625rem;border:1px solid var(--ui-border-subtle);background:var(--ui-surface-raised);border-radius:var(--ui-radius-sm);font-size:0.8125rem;cursor:pointer;color:inherit;';
     // One height for every control in the filter bar, the theme's, as components.css sizes its
@@ -248,6 +248,16 @@ import { withCsrf, openFeedChannel, mount } from 'platform-ui/core';
         return prefix + href;
     }
 
+    /** The page's own words (grid-v2.html.twig translates them), the English ones where it gives none. */
+    function wordsOf(root) {
+        var words = {};
+        try { words = JSON.parse(root.getAttribute('data-ui-grid-words') || '{}') || {}; } catch (e) { words = {}; }
+        return function (key, english, values) {
+            var text = typeof words[key] === 'string' && words[key] !== '' ? words[key] : english;
+            return text.replace(/\{(\w+)\}/g, function (whole, name) { return values && values[name] !== undefined ? String(values[name]) : whole; });
+        };
+    }
+
     // ------------------------------------------------------------------
     // Grid instance
     // ------------------------------------------------------------------
@@ -268,7 +278,8 @@ import { withCsrf, openFeedChannel, mount } from 'platform-ui/core';
         }
 
         var gridId = root.getAttribute('data-ui-grid-v2') || 'grid';
-        var emptyMessage = root.getAttribute('data-ui-grid-empty') || 'No rows.';
+        var word = wordsOf(root);
+        var emptyMessage = root.getAttribute('data-ui-grid-empty') || word('empty', 'No rows.');
 
         // Page-local action overlay (same role as the no-JS fallback URL:
         // genuinely page-local until the contract serves `ui.actions`).
@@ -324,12 +335,13 @@ import { withCsrf, openFeedChannel, mount } from 'platform-ui/core';
                 'ui-text': 'muted',
                 style: 'margin:0;border-left:4px solid var(--ui-state-danger);padding:0.75rem;',
                 'aria-live': 'polite',
-            }, 'Grid unavailable: ' + (err && err.message ? err.message : 'contract error'));
+            }, word('unavailable', 'Grid unavailable') + ': ' + (err && err.message ? err.message : 'contract error'));
             root.appendChild(error);
         });
     }
 
     function createInstance(root, gridId, endpoint, contract, shellActions, emptyMessage, rowActions, serverActions) {
+        var word = wordsOf(root);
         // The page's locale prefix, printed by the server (see inPageLocale).
         var localePrefix = root.getAttribute('data-ui-grid-locale-prefix') || '';
         if (!/^(\/[A-Za-z]{2,3}([_-][A-Za-z0-9]{2,8})?)?$/.test(localePrefix)) localePrefix = '';
@@ -447,8 +459,7 @@ import { withCsrf, openFeedChannel, mount } from 'platform-ui/core';
             // contract; the form exists only when something is declared.
             var hasControls = search !== null
                 || Object.keys(state.filters).length > 0
-                || Object.keys(state.ranges).length > 0
-                || (Array.isArray(paginationPolicy.perPageOptions) && paginationPolicy.perPageOptions.length > 0);
+                || Object.keys(state.ranges).length > 0;
             if (hasControls) {
                 r.form = el('form', {
                     'data-ui-grid-form': '',
@@ -460,7 +471,7 @@ import { withCsrf, openFeedChannel, mount } from 'platform-ui/core';
 
                 if (search !== null) {
                     var searchLabel = el('label', { 'sx-layout': 'stack', 'sx-gap': '1', style: 'min-width:18rem;flex:1 1 18rem;' });
-                    searchLabel.appendChild(el('span', { 'ui-text': 'label', style: 'font-size:0.75rem;letter-spacing:0.04em;text-transform:uppercase;' }, 'Search'));
+                    searchLabel.appendChild(el('span', { 'ui-text': 'label', style: 'font-size:0.8125rem;font-weight:500;' }, word('search', 'Search')));
                     var searchOverlay = (ui.filters && ui.filters.q) || {};
                     r.search = el('input', {
                         type: 'search',
@@ -478,7 +489,7 @@ import { withCsrf, openFeedChannel, mount } from 'platform-ui/core';
                 Object.keys(state.filters).forEach(function (field) {
                     var overlay = (ui.filters && ui.filters[field]) || {};
                     var fLabel = el('label', { 'sx-layout': 'stack', 'sx-gap': '1', style: 'min-width:10rem;' });
-                    fLabel.appendChild(el('span', { 'ui-text': 'label', style: 'font-size:0.75rem;letter-spacing:0.04em;text-transform:uppercase;' },
+                    fLabel.appendChild(el('span', { 'ui-text': 'label', style: 'font-size:0.8125rem;font-weight:500;' },
                         typeof overlay.label === 'string' ? overlay.label : humanizeFieldName(field)));
                     var input = el('input', {
                         type: 'text',
@@ -499,7 +510,7 @@ import { withCsrf, openFeedChannel, mount } from 'platform-ui/core';
                     var label = typeof overlay.label === 'string' ? overlay.label : humanizeFieldName(field);
                     var kind = overlay.input === 'date' ? 'date' : (overlay.input === 'number' ? 'number' : 'text');
                     var group = el('fieldset', { 'data-ui-grid-filter-range': field, 'sx-layout': 'stack', 'sx-gap': '1', style: 'border:0;margin:0;padding:0;min-width:12rem;' });
-                    group.appendChild(el('legend', { 'ui-text': 'label', style: 'font-size:0.75rem;letter-spacing:0.04em;text-transform:uppercase;padding:0;' }, label));
+                    group.appendChild(el('legend', { 'ui-text': 'label', style: 'font-size:0.8125rem;font-weight:500;padding:0;' }, label));
                     var row = el('div', { 'sx-layout': 'cluster', 'sx-gap': '1', style: 'flex-wrap:nowrap;' });
                     var pair = {};
                     [['gte', 'from'], ['lte', 'to']].forEach(function (end) {
@@ -519,30 +530,12 @@ import { withCsrf, openFeedChannel, mount } from 'platform-ui/core';
                     r.rangeInputs[field] = pair;
                 });
 
-                if (Array.isArray(paginationPolicy.perPageOptions) && paginationPolicy.perPageOptions.length > 0) {
-                    var sizeLabel = el('label', { 'sx-layout': 'stack', 'sx-gap': '1', style: 'min-width:7rem;' });
-                    sizeLabel.appendChild(el('span', { 'ui-text': 'label', style: 'font-size:0.75rem;letter-spacing:0.04em;text-transform:uppercase;' }, 'Page size'));
-                    r.perPage = el('select', { name: 'perPage', 'data-ui-grid-per-page': '', style: INPUT_STYLE });
-                    paginationPolicy.perPageOptions.forEach(function (opt) {
-                        var option = el('option', { value: String(opt) }, String(opt));
-                        if (opt === state.perPage) option.setAttribute('selected', '');
-                        r.perPage.appendChild(option);
-                    });
-                    sizeLabel.appendChild(r.perPage);
-                    r.form.appendChild(sizeLabel);
-                    r.perPage.addEventListener('change', function () {
-                        state.perPage = parseInt(r.perPage.value, 10) || state.perPage;
-                        resetView();
-                        refresh();
-                    });
-                }
-
                 if (search !== null || Object.keys(state.filters).length > 0 || Object.keys(state.ranges).length > 0) {
                     r.form.appendChild(el('button', {
                         type: 'submit',
                         style: CONTROL_HEIGHT + 'padding:0 1rem;border:0;border-radius:var(--ui-radius-sm);background:var(--ui-accent-brand);color:var(--ui-text-on-accent);font-size:0.875rem;cursor:pointer;',
-                    }, 'Apply'));
-                    var clear = el('button', { type: 'button', 'data-ui-grid-clear': '', 'ui-text': 'muted', style: CONTROL_HEIGHT + 'font-size:0.875rem;border:0;background:none;cursor:pointer;' }, 'Clear');
+                    }, word('apply', 'Apply')));
+                    var clear = el('button', { type: 'button', 'data-ui-grid-clear': '', 'ui-text': 'muted', style: CONTROL_HEIGHT + 'font-size:0.875rem;border:0;background:none;cursor:pointer;' }, word('clear', 'Clear'));
                     clear.addEventListener('click', function () {
                         if (r.search) r.search.value = '';
                         Object.keys(r.filterInputs || {}).forEach(function (f) { r.filterInputs[f].value = ''; });
@@ -551,6 +544,8 @@ import { withCsrf, openFeedChannel, mount } from 'platform-ui/core';
                         resetView();
                         refresh();
                     });
+                    r.clear = clear;
+                    clear.hidden = filterTerms().length === 0 && state.q === '';
                     r.form.appendChild(clear);
                 }
 
@@ -588,7 +583,7 @@ import { withCsrf, openFeedChannel, mount } from 'platform-ui/core';
 
             if (selectable) {
                 r.bulkBar = el('div', {
-                    'data-ui-grid-bulk': '', hidden: '', role: 'region', 'aria-label': 'Selected rows',
+                    'data-ui-grid-bulk': '', hidden: '', role: 'region', 'aria-label': word('selected_rows', 'Selected rows'),
                     'sx-surface': 'panel', 'sx-padding': '2', 'sx-radius': 'md', 'sx-layout': 'cluster', 'sx-gap': '2', 'sx-align': 'center',
                     style: 'flex-wrap:wrap;border-left:4px solid var(--ui-accent-brand);',
                 });
@@ -599,7 +594,7 @@ import { withCsrf, openFeedChannel, mount } from 'platform-ui/core';
                     bbtn.addEventListener('click', function () { runServerAction(action, 'bulk', selectedIds(), null); });
                     r.bulkBar.appendChild(bbtn);
                 });
-                var clearSel = el('button', { type: 'button', 'data-ui-grid-bulk-clear': '', style: BUTTON_STYLE + 'margin-left:auto;' }, 'Clear selection');
+                var clearSel = el('button', { type: 'button', 'data-ui-grid-bulk-clear': '', style: BUTTON_STYLE + 'margin-left:auto;' }, word('clear_selection', 'Clear selection'));
                 clearSel.addEventListener('click', function () { selected = {}; syncSelection(); });
                 r.bulkBar.appendChild(clearSel);
                 root.appendChild(r.bulkBar);
@@ -615,7 +610,6 @@ import { withCsrf, openFeedChannel, mount } from 'platform-ui/core';
 
             r.tableWrap = el('section', { 'data-ui-grid-table-wrap': '', hidden: '', 'sx-layout': 'stack', 'sx-gap': '2' });
             r.paginationText = el('p', { 'data-ui-grid-pagination-text': '', 'ui-text': 'muted', style: 'margin:0;font-size:0.8125rem;' });
-            r.tableWrap.appendChild(r.paginationText);
 
             var panel = el('div', { 'sx-surface': 'panel', 'sx-radius': 'md', style: 'overflow:auto;' });
             var table = el('table', { style: 'width:100%;border-collapse:collapse;' });
@@ -623,7 +617,7 @@ import { withCsrf, openFeedChannel, mount } from 'platform-ui/core';
             var headRow = el('tr', { style: 'background:var(--ui-surface-sunken);' });
             if (selectable) {
                 var selTh = el('th', { style: TH_STYLE + 'width:2.5rem;' });
-                r.selectAll = el('input', { type: 'checkbox', 'data-ui-grid-select-all': '', 'aria-label': 'Select every row on this page' });
+                r.selectAll = el('input', { type: 'checkbox', 'data-ui-grid-select-all': '', 'aria-label': word('select_all', 'Select every row on this page') });
                 r.selectAll.addEventListener('change', function () {
                     var on = r.selectAll.checked;
                     selected = {};
@@ -660,7 +654,7 @@ import { withCsrf, openFeedChannel, mount } from 'platform-ui/core';
                 headRow.appendChild(th);
             });
             if (rowActions.length > 0 || serverRow.length > 0) {
-                headRow.appendChild(el('th', { 'ui-text': 'label', style: TH_STYLE }, 'Actions'));
+                headRow.appendChild(el('th', { 'ui-text': 'label', style: TH_STYLE }, word('actions', 'Actions')));
             }
             thead.appendChild(headRow);
             table.appendChild(thead);
@@ -671,11 +665,32 @@ import { withCsrf, openFeedChannel, mount } from 'platform-ui/core';
 
             r.pagination = el('nav', {
                 'data-ui-grid-pagination': '',
-                'aria-label': 'Grid pagination',
+                'aria-label': word('pages', 'Grid pagination'),
                 'sx-layout': 'cluster', 'sx-gap': '2', 'sx-align': 'center',
                 style: 'margin:0;flex-wrap:wrap;font-size:0.875rem;',
             });
-            r.tableWrap.appendChild(r.pagination);
+            // Under the rows: what is shown, the pages, and how many rows a page has.
+            var foot = el('div', { 'data-ui-grid-foot': '', 'sx-layout': 'cluster', 'sx-gap': '3', 'sx-align': 'center', style: 'flex-wrap:wrap;' });
+            foot.appendChild(r.paginationText);
+            foot.appendChild(r.pagination);
+            if (Array.isArray(paginationPolicy.perPageOptions) && paginationPolicy.perPageOptions.length > 0) {
+                var sizeLabel = el('label', { 'sx-layout': 'cluster', 'sx-gap': '2', 'sx-align': 'center', 'ui-text': 'muted', style: 'margin-left:auto;font-size:0.8125rem;' });
+                sizeLabel.appendChild(el('span', null, word('page_size', 'Rows per page')));
+                r.perPage = el('select', { name: 'perPage', 'data-ui-grid-per-page': '', style: INPUT_STYLE });
+                paginationPolicy.perPageOptions.forEach(function (opt) {
+                    var option = el('option', { value: String(opt) }, String(opt));
+                    if (opt === state.perPage) option.setAttribute('selected', '');
+                    r.perPage.appendChild(option);
+                });
+                sizeLabel.appendChild(r.perPage);
+                foot.appendChild(sizeLabel);
+                r.perPage.addEventListener('change', function () {
+                    state.perPage = parseInt(r.perPage.value, 10) || state.perPage;
+                    resetView();
+                    refresh();
+                });
+            }
+            r.tableWrap.appendChild(foot);
             root.appendChild(r.tableWrap);
 
             return r;
@@ -741,6 +756,7 @@ import { withCsrf, openFeedChannel, mount } from 'platform-ui/core';
                 state.ranges[field].gte = refs.rangeInputs[field].gte.value.trim();
                 state.ranges[field].lte = refs.rangeInputs[field].lte.value.trim();
             });
+            if (refs.clear) refs.clear.hidden = filterTerms().length === 0 && state.q === '';
         }
 
         // Any view change (sort / filter / q / perPage) invalidates the
@@ -830,7 +846,7 @@ import { withCsrf, openFeedChannel, mount } from 'platform-ui/core';
                     if (overtaken()) return;
                     state.pulling = false;
                     if (drainQueuedPull()) return;
-                    showError('The grid feed is unreachable.');
+                    showError(word('unreachable', 'The grid feed is unreachable.'));
                 });
         }
 
@@ -863,7 +879,7 @@ import { withCsrf, openFeedChannel, mount } from 'platform-ui/core';
                 onData: onDataEnvelope,
                 onPatch: onPatchFrame,
                 onError: function (envelope) {
-                    if (!envelope) { showError('The grid stream reported an error.'); return; }
+                    if (!envelope) { showError(word('stream_failed', 'The grid stream reported an error.')); return; }
                     handleErrorEnvelope(envelope);
                 },
                 onStreamId: function (id) { state.subscriptionId = id; },
@@ -957,7 +973,7 @@ import { withCsrf, openFeedChannel, mount } from 'platform-ui/core';
                 refresh();
                 return;
             }
-            showError(body && typeof body.message === 'string' ? body.message : 'The grid feed returned an error.');
+            showError(body && typeof body.message === 'string' ? body.message : word('failed', 'The grid feed returned an error.'));
         }
 
         function showError(message) {
@@ -1078,7 +1094,7 @@ import { withCsrf, openFeedChannel, mount } from 'platform-ui/core';
                         restoreGone(pendingAction ? pendingAction.gone : []);
                         pendingAction = null;
                         setBusy(false);
-                        showError('The action did not answer. Reload the page and try again.');
+                        showError(word('no_answer', 'The action did not answer. Reload the page and try again.'));
                     }, 30000),
                 };
                 var sent = api && typeof api.dispatch === 'function' && api.dispatch({
@@ -1090,7 +1106,7 @@ import { withCsrf, openFeedChannel, mount } from 'platform-ui/core';
                     restoreGone(pendingAction.gone);
                     pendingAction = null;
                     setBusy(false);
-                    showError('This action is not available on this page.');
+                    showError(word('not_available', 'This action is not available on this page.'));
                 }
             });
         }
@@ -1133,7 +1149,7 @@ import { withCsrf, openFeedChannel, mount } from 'platform-ui/core';
             restoreGone(pendingAction.gone);
             pendingAction = null;
             setBusy(false);
-            showError('The action did not go through. Nothing was changed.');
+            showError(word('not_done', 'The action did not go through. Nothing was changed.'));
         };
         document.addEventListener('semitexa:ui-event:failed', onActionFailed);
 
@@ -1152,7 +1168,7 @@ import { withCsrf, openFeedChannel, mount } from 'platform-ui/core';
                 confirmDialog = el('dialog', { 'data-ui-grid-confirm': '', style: 'padding:1.25rem;border:1px solid var(--ui-border-subtle);border-radius:var(--ui-radius-md);max-width:28rem;' });
                 confirmDialog.appendChild(el('p', { 'data-ui-grid-confirm-text': '', style: 'margin:0 0 1rem;' }));
                 var bar = el('div', { style: 'display:flex;gap:0.5rem;justify-content:flex-end;' });
-                bar.appendChild(el('button', { type: 'button', value: 'cancel', 'data-ui-grid-confirm-cancel': '', style: BUTTON_STYLE }, 'Cancel'));
+                bar.appendChild(el('button', { type: 'button', value: 'cancel', 'data-ui-grid-confirm-cancel': '', style: BUTTON_STYLE }, word('cancel', 'Cancel')));
                 bar.appendChild(el('button', { type: 'button', value: 'ok', 'data-ui-grid-confirm-ok': '', style: BUTTON_STYLE }));
                 confirmDialog.appendChild(bar);
                 root.appendChild(confirmDialog);
@@ -1221,7 +1237,7 @@ import { withCsrf, openFeedChannel, mount } from 'platform-ui/core';
                 while (refs.tbody.firstChild) refs.tbody.removeChild(refs.tbody.firstChild);
                 refs.tableWrap.setAttribute('hidden', '');
                 refs.empty.setAttribute('hidden', '');
-                showError('The grid could not draw its rows.');
+                showError(word('not_drawn', 'The grid could not draw its rows.'));
             }
         }
 
@@ -1286,6 +1302,8 @@ import { withCsrf, openFeedChannel, mount } from 'platform-ui/core';
                         'data-ui-grid-filter': field,
                         style: INPUT_STYLE,
                     });
+                    // A choice is whole the moment it is made: no second click to apply it.
+                    select.addEventListener('change', function () { readControls(); resetView(); refresh(); });
                     control.parentNode.replaceChild(select, control);
                     refs.filterInputs[field] = select;
                     control = select;
@@ -1297,7 +1315,8 @@ import { withCsrf, openFeedChannel, mount } from 'platform-ui/core';
                     if (!opt || opt.value == null || opt.label == null) return;
                     var value = String(opt.value);
                     if (value === current) hasCurrent = true;
-                    control.appendChild(el('option', { value: value }, String(opt.label)));
+                    // semitexa/crud names the open choice "(any)" in every language.
+                    control.appendChild(el('option', { value: value }, value === '' && opt.label === '(any)' ? word('any', 'Any') : String(opt.label)));
                 });
                 control.value = hasCurrent ? current : '';
             });
@@ -1379,7 +1398,7 @@ import { withCsrf, openFeedChannel, mount } from 'platform-ui/core';
                     var rowId = row && row[gridIdField] != null ? String(row[gridIdField]) : '';
                     var selTd = el('td', { style: TD_STYLE + 'width:2.5rem;' });
                     if (rowId !== '') {
-                        var box = el('input', { type: 'checkbox', 'data-ui-grid-select': rowId, 'aria-label': 'Select row ' + rowId });
+                        var box = el('input', { type: 'checkbox', 'data-ui-grid-select': rowId, 'aria-label': word('select_row', 'Select row {id}', { id: rowId }) });
                         box.checked = selected[rowId] === true;
                         box.addEventListener('change', function () {
                             if (box.checked) selected[rowId] = true; else delete selected[rowId];
@@ -1408,7 +1427,7 @@ import { withCsrf, openFeedChannel, mount } from 'platform-ui/core';
                         td.appendChild(timeCell(value, col.format));
                     } else if (col.format === 'boolean') {
                         var yes = row[col.field] === true || value === '1' || value === 'true';
-                        td.appendChild(el('span', { 'data-ui-grid-boolean': yes ? 'yes' : 'no', 'aria-label': yes ? 'Yes' : 'No', title: yes ? 'Yes' : 'No' }, yes ? '✓' : '–'));
+                        td.appendChild(el('span', { 'data-ui-grid-boolean': yes ? 'yes' : 'no', 'aria-label': yes ? word('yes', 'Yes') : word('no', 'No'), title: yes ? word('yes', 'Yes') : word('no', 'No') }, yes ? '✓' : '–'));
                     } else if (col.format === 'url' && /^https?:\/\//i.test(value)) {
                         td.appendChild(el('a', { 'data-ui-grid-link': '', href: value, rel: 'noopener noreferrer', target: '_blank', style: LINK_CELL_STYLE }, value));
                     } else {
@@ -1437,12 +1456,12 @@ import { withCsrf, openFeedChannel, mount } from 'platform-ui/core';
         }
 
         function renderPaginationText(rowCount, pagination) {
-            var text = 'Showing ' + rowCount + ' row' + (rowCount === 1 ? '' : 's');
-            if (typeof pagination.total === 'number') text += ' of ' + pagination.total;
-            if (state.mode === 'page' && typeof pagination.pageCount === 'number') {
-                text += ' · page ' + state.page + ' of ' + pagination.pageCount;
+            var text = typeof pagination.total === 'number'
+                ? word('shown_of', 'Showing {count} of {total}', { count: rowCount, total: pagination.total })
+                : word('shown', 'Showing {count}', { count: rowCount });
+            if (state.mode === 'page' && typeof pagination.pageCount === 'number' && pagination.pageCount > 1) {
+                text += ' · ' + word('page_of', 'page {page} of {pages}', { page: state.page, pages: pagination.pageCount });
             }
-            text += '.';
             refs.paginationText.textContent = text;
         }
 
@@ -1465,7 +1484,7 @@ import { withCsrf, openFeedChannel, mount } from 'platform-ui/core';
             var pageCount = typeof pagination.pageCount === 'number' ? pagination.pageCount : 1;
             if (pageCount <= 1) return;
 
-            var prev = el('button', { type: 'button', 'data-ui-grid-prev': '', style: BUTTON_STYLE }, '← Previous');
+            var prev = el('button', { type: 'button', 'data-ui-grid-prev': '', style: BUTTON_STYLE }, '← ' + word('previous', 'Previous'));
             if (!pagination.hasPrevious) prev.setAttribute('disabled', '');
             prev.addEventListener('click', function () { goToPage(state.page - 1); });
             nav.appendChild(prev);
@@ -1489,7 +1508,7 @@ import { withCsrf, openFeedChannel, mount } from 'platform-ui/core';
             }
             nav.appendChild(pages);
 
-            var next = el('button', { type: 'button', 'data-ui-grid-next': '', style: BUTTON_STYLE }, 'Next →');
+            var next = el('button', { type: 'button', 'data-ui-grid-next': '', style: BUTTON_STYLE }, word('next', 'Next') + ' →');
             if (!pagination.hasNext) next.setAttribute('disabled', '');
             next.addEventListener('click', function () { goToPage(state.page + 1); });
             nav.appendChild(next);
@@ -1498,7 +1517,7 @@ import { withCsrf, openFeedChannel, mount } from 'platform-ui/core';
         // Cursor mode: NO page-number affordances — Previous comes from the
         // client-side cursor trail, Next from the server-minted nextCursor.
         function renderCursorPager(nav, pagination) {
-            var prev = el('button', { type: 'button', 'data-ui-grid-prev': '', style: BUTTON_STYLE }, '← Previous');
+            var prev = el('button', { type: 'button', 'data-ui-grid-prev': '', style: BUTTON_STYLE }, '← ' + word('previous', 'Previous'));
             if (state.cursorIndex === 0) prev.setAttribute('disabled', '');
             prev.addEventListener('click', function () {
                 if (state.cursorIndex === 0) return;
@@ -1509,9 +1528,9 @@ import { withCsrf, openFeedChannel, mount } from 'platform-ui/core';
             nav.appendChild(prev);
 
             nav.appendChild(el('span', { 'data-ui-grid-page-indicator': '', 'ui-text': 'muted', style: 'font-size:0.8125rem;' },
-                'View ' + (state.cursorIndex + 1)));
+                word('view', 'View {page}', { page: state.cursorIndex + 1 })));
 
-            var next = el('button', { type: 'button', 'data-ui-grid-next': '', style: BUTTON_STYLE }, 'Next →');
+            var next = el('button', { type: 'button', 'data-ui-grid-next': '', style: BUTTON_STYLE }, word('next', 'Next') + ' →');
             if (!pagination.hasNext || state.nextCursor === '') next.setAttribute('disabled', '');
             next.addEventListener('click', function () {
                 if (state.nextCursor === '') return;
