@@ -223,4 +223,56 @@ final class GridRuntimeV2StaticAssertTest extends TestCase
             'grid-runtime-v2.js must boot from the [data-ui-grid-v2] shell marker.',
         );
     }
+
+    /** The grid spoke English in every language: its words sat in the script, and no page could replace them. */
+    #[Test]
+    public function every_word_the_grid_says_is_one_the_page_translates(): void
+    {
+        $root = \dirname(__DIR__, 3);
+        $script = (string) file_get_contents($root . '/src/Application/Static/js/grid-runtime-v2.js');
+        $template = (string) file_get_contents($root . '/resources/twig/components/runtime/grid-v2.html.twig');
+
+        self::assertGreaterThan(25, preg_match_all("/\\bword\\('([a-z_]+)', '([^']+)'/", $script, $said, PREG_SET_ORDER));
+        $english = array_column($said, 2, 1);
+        ksort($english);
+        self::assertSame(1, preg_match('/for _word in \[([^\]]+)\]/', $template, $list));
+        preg_match_all("/'([a-z_]+)'/", $list[1], $asked);
+        sort($asked[1]);
+        self::assertSame(array_keys($english), $asked[1], 'the template asks for exactly the words the script says');
+
+        foreach (['en', 'uk'] as $locale) {
+            $pack = json_decode((string) file_get_contents("{$root}/src/Application/View/locales/{$locale}.json"), true);
+            self::assertIsArray($pack);
+            foreach ($english as $key => $text) {
+                $translated = $pack['grid.' . $key] ?? null;
+                self::assertIsString($translated, "{$locale} {$key}");
+                self::assertNotSame('', trim($translated), "{$locale} {$key}");
+                if ($locale === 'en') {
+                    self::assertSame($text, $translated, $key);
+                }
+                preg_match_all('/\{\w+\}/', $text, $values);
+                foreach ($values[0] as $value) {
+                    self::assertStringContainsString($value, $translated, "{$locale} {$key}");
+                }
+            }
+        }
+
+        // word() lives in the function that says it: said outside one, the grid drew nothing.
+        foreach (preg_split('/^    function /m', $script) ?: [] as $function) {
+            if (preg_match("/\\bword\\('/", $function) === 1) {
+                self::assertStringContainsString('var word = wordsOf(root);', $function, substr($function, 0, 40));
+            }
+        }
+    }
+
+    /** The page size stood inside the table: a filter that matched nothing took it away. */
+    #[Test]
+    public function the_page_size_stays_when_there_are_no_rows(): void
+    {
+        $script = (string) file_get_contents(\dirname(__DIR__, 3) . '/src/Application/Static/js/grid-runtime-v2.js');
+
+        self::assertStringContainsString("root.appendChild(foot);", $script);
+        self::assertStringNotContainsString("tableWrap.appendChild(foot)", $script);
+        self::assertStringContainsString("foot.appendChild(sizeLabel);", $script);
+    }
 }

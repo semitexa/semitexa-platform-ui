@@ -33,7 +33,15 @@
 {%- set _grid_v2_id       = gridId|default('grid') -%}
 {%- set _grid_v2_endpoint = endpoint|default('') -%}
 {%- set _grid_v2_actions  = actions|default([]) -%}
+{# The runtime's own words in the language of the page; a word with no translation is left out,
+   and the runtime says it in English. #}
+{%- set _grid_v2_words = {} -%}
+{%- for _word in ['empty', 'search', 'apply', 'clear', 'clear_selection', 'actions', 'cancel', 'selected_rows', 'select_all', 'select_row', 'pages', 'page_size', 'shown', 'shown_of', 'page_of', 'previous', 'next', 'view', 'yes', 'no', 'unreachable', 'stream_failed', 'failed', 'no_answer', 'not_available', 'not_done', 'not_drawn', 'any', 'unavailable'] -%}
+    {%- set _said = trans('platform-ui.grid.' ~ _word) -%}
+    {%- if _said != 'platform-ui.grid.' ~ _word -%}{%- set _grid_v2_words = _grid_v2_words|merge({(_word): _said}) -%}{%- endif -%}
+{%- endfor -%}
 {%- set _grid_v2_empty    = emptyMessage|default('No rows.') -%}
+{%- if _grid_v2_empty == 'No rows.' -%}{%- set _grid_v2_empty = _grid_v2_words.empty|default('No rows.') -%}{%- endif -%}
 {%- set _grid_v2_row_actions = rowActions|default([]) -%}
 {%- set _grid_v2_server_actions = serverActions|default([]) -%}
 {%- set _grid_v2_instance = _grid_v2_server_actions|length > 0 ? ui_component_instance() : null -%}
@@ -55,6 +63,7 @@
     data-ui-grid-v2="{{ _grid_v2_id }}"
     data-ui-grid-endpoint="{{ _grid_v2_endpoint }}"
     data-ui-grid-empty="{{ _grid_v2_empty }}"
+    {% if _grid_v2_words|length > 0 %}data-ui-grid-words="{{ _grid_v2_words|json_encode }}"{% endif %}
     {% if _grid_v2_locale_prefix != '' %}data-ui-grid-locale-prefix="{{ _grid_v2_locale_prefix }}"{% endif %}
     {% if _grid_v2_url != '' %}data-ui-grid-url="{{ _grid_v2_url }}"{% endif %}
     {% if _grid_v2_actions|length > 0 %}data-ui-grid-actions="{{ _grid_v2_actions|json_encode }}"{% endif %}

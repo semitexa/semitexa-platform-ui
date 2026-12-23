@@ -5,6 +5,17 @@ Changes to `semitexa/platform-ui` that a consuming application can notice. Secti
 next release tag. This file is machine-read by `update:changelog` and the OS
 "What's new" surface — keep entries short and operator-facing.
 
+## Unreleased
+
+### Changed
+- `platform.grid` speaks the language of the page: its own words come from
+  `platform-ui.grid.*` (English and Ukrainian are shipped; a module's own pack
+  can add a language). A language without them reads the site's fallback language,
+  English unless `LOCALE_FALLBACK` says otherwise.
+- The grid's filters fit one row with plain labels. A choice in a list applies
+  at once, `Clear` shows while something is filtered, and the number of rows
+  shown, the pages and the rows per page stand under the table.
+
 ## 2026.12.02.0845 — 2026-12-02
 
 ### Fixed
