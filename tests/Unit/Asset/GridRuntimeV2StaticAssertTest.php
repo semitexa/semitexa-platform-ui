@@ -246,6 +246,7 @@ final class GridRuntimeV2StaticAssertTest extends TestCase
             foreach ($english as $key => $text) {
                 $translated = $pack['grid.' . $key] ?? null;
                 self::assertIsString($translated, "{$locale} {$key}");
+                self::assertNotSame('', trim($translated), "{$locale} {$key}");
                 if ($locale === 'en') {
                     self::assertSame($text, $translated, $key);
                 }
@@ -262,5 +263,16 @@ final class GridRuntimeV2StaticAssertTest extends TestCase
                 self::assertStringContainsString('var word = wordsOf(root);', $function, substr($function, 0, 40));
             }
         }
+    }
+
+    /** The page size stood inside the table: a filter that matched nothing took it away. */
+    #[Test]
+    public function the_page_size_stays_when_there_are_no_rows(): void
+    {
+        $script = (string) file_get_contents(\dirname(__DIR__, 3) . '/src/Application/Static/js/grid-runtime-v2.js');
+
+        self::assertStringContainsString("root.appendChild(foot);", $script);
+        self::assertStringNotContainsString("tableWrap.appendChild(foot)", $script);
+        self::assertStringContainsString("foot.appendChild(sizeLabel);", $script);
     }
 }

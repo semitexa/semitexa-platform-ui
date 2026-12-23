@@ -690,8 +690,9 @@ import { withCsrf, openFeedChannel, mount } from 'platform-ui/core';
                     refresh();
                 });
             }
-            r.tableWrap.appendChild(foot);
             root.appendChild(r.tableWrap);
+            // Beside the table, not in it: with no rows, or after an error, a page size can still be chosen.
+            root.appendChild(foot);
 
             return r;
         }
@@ -1237,6 +1238,8 @@ import { withCsrf, openFeedChannel, mount } from 'platform-ui/core';
                 while (refs.tbody.firstChild) refs.tbody.removeChild(refs.tbody.firstChild);
                 refs.tableWrap.setAttribute('hidden', '');
                 refs.empty.setAttribute('hidden', '');
+                refs.paginationText.setAttribute('hidden', '');
+                refs.pagination.setAttribute('hidden', '');
                 showError(word('not_drawn', 'The grid could not draw its rows.'));
             }
         }
@@ -1258,6 +1261,8 @@ import { withCsrf, openFeedChannel, mount } from 'platform-ui/core';
             renderSortIndicators();
             renderPaginationText(rows.length, pagination);
             renderPager(pagination);
+            refs.paginationText.removeAttribute('hidden');
+            refs.pagination.removeAttribute('hidden');
 
             if (rows.length === 0) {
                 refs.empty.removeAttribute('hidden');
