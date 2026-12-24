@@ -53,7 +53,7 @@ final class EventRuntimeKissRetryAfterRefusalTest extends TestCase
         self::assertSame([], $seen['pendingTimeouts']);
     }
 
-    /** One feed over the limit, or whose first run failed: it alone pulls, until a reconnect asks for it again. */
+    /** One feed over the limit, or whose first run failed: it alone pulls, until its rows arrive after a reconnect. */
     #[Test]
     public function a_feed_the_server_refuses_pulls_and_is_asked_for_again_on_a_reconnect(): void
     {
@@ -65,15 +65,30 @@ final class EventRuntimeKissRetryAfterRefusalTest extends TestCase
             ['deny' => 'grid'],
             ['deny' => 'grid'],
             ['connect' => true],
-            ['deny' => 'grid'],
+            ['deny' => 'grid', 'as' => 'ui.collection.error', 'error' => 'subscribe_failed'],
+            ['connect' => true],
             ['connect' => true],
         ]);
         self::assertSame([
-            ['subscribed', false], ['unavailable', true], ['resumed'], ['unavailable', true], ['resumed'],
-        ], $seen['feeds']['grid'], 'one pull for each refusal, and live again after the last');
+            ['subscribed', false], ['unavailable', true], ['unavailable', true],
+        ], $seen['feeds']['grid'], 'one pull for each refusal; asked for again is not live yet');
         self::assertSame([['subscribed', false]], $seen['feeds']['chart'], 'the other feed never stopped');
-        self::assertSame(['grid', 'chart', 'grid', 'chart', 'grid', 'chart'], array_column($seen['hugs'], 'feed'));
-        self::assertCount(1, $seen['streams']);
+        self::assertSame(['grid', 'chart', 'grid', 'chart', 'grid', 'chart', 'grid', 'chart'], array_column($seen['hugs'], 'feed'));
+
+        $seen = $this->pageSees([
+            ['subscribe' => 'grid'],
+            ['connect' => true],
+            ['deny' => 'grid'],
+            ['connect' => true],
+            ['frame' => 'grid'],
+            ['frame' => 'grid'],
+            ['deny' => 'grid', 'as' => 'ui.collection.error', 'error' => 'invalid_pagination'],
+        ]);
+        self::assertSame(
+            [['subscribed', false], ['unavailable', true], ['resumed']],
+            $seen['feeds']['grid'],
+            'live with its first rows, once; an error of a live feed does not pause it',
+        );
     }
 
     #[Test]
