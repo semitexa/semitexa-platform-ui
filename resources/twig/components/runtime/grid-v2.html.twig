@@ -32,6 +32,9 @@
  #}
 {%- set _grid_v2_id       = gridId|default('grid') -%}
 {%- set _grid_v2_endpoint = endpoint|default('') -%}
+{# Asked in the language of the page: the labels of the columns and a refusal come in it. An address
+   of another site stays as it is, for the runtime to refuse. #}
+{%- if _grid_v2_endpoint matches '~^/(?![/\\\\])~' -%}{%- set _grid_v2_endpoint = locale_url(_grid_v2_endpoint) -%}{%- endif -%}
 {%- set _grid_v2_actions  = actions|default([]) -%}
 {# The runtime's own words in the language of the page; a word with no translation is left out,
    and the runtime says it in English. #}

@@ -17,6 +17,10 @@ next release tag. This file is machine-read by `update:changelog` and the OS
   next page's scripts ran on the core the tab was opened with. A page of another release, and one
   whose script does not run in the tab, is loaded whole now. Update `semitexa/ssr` together with
   this package: its same release does it for the tabs that are open already.
+- On a page with the language in its address (`/uk/…`) what it asked for afterwards came in the
+  site's default language: the column labels and refusals of a grid, what a live island or a feed
+  drew again. `platform.grid` and `platform.calendar` ask at the address of the page's language, and
+  the page's live stream is opened in it.
 - On a phone the calendar's buttons stay on one line; what does not fit goes to the next row.
 
 ## 2026.12.24.0813 — 2026-12-24

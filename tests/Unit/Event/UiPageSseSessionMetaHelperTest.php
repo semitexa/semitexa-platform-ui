@@ -4,8 +4,10 @@ declare(strict_types=1);
 
 namespace Semitexa\PlatformUi\Tests\Unit\Event;
 
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
+use Semitexa\Locale\Context\LocaleContextStore;
 use Semitexa\PlatformUi\Application\Service\Event\PlatformUiSseSessionState;
 use Semitexa\PlatformUi\Application\Service\Event\PlatformUiTransportModePolicy;
 use Semitexa\PlatformUi\Application\Service\Twig\PlatformUiTwigExtension;
@@ -22,10 +24,11 @@ use Twig\Markup;
  * signature, output shape, or policy wiring surfaces here rather
  * than only through a downstream consumer.
  *
- * The helper emits TWO inert meta tags side by side:
+ * The helper emits inert meta tags side by side:
  *
  *   <meta name="semitexa-ui-sse-session"  content="<id>">
  *   <meta name="semitexa-ui-transport-mode" content="drain|live">
+ *   <meta name="semitexa-ui-locale" content="<language>">  (when a request chose one)
  *
  * The session id is reset between cases; the transport mode is
  * sourced from PlatformUiTransportModePolicy with the precedence
@@ -190,6 +193,37 @@ final class UiPageSseSessionMetaHelperTest extends TestCase
             '<meta name="semitexa-ui-transport-mode" content="drain">',
             $html,
         );
+    }
+
+    /** @return iterable<string, array{list<string>, string}> what the site supports, as the locale phase of a request found it */
+    public static function placesToDrawIn(): iterable
+    {
+        yield 'a page in Ukrainian' => [['en', 'uk'], '<meta name="semitexa-ui-locale" content="uk">'];
+        yield 'no request: nobody chose a language' => [[], ''];
+    }
+
+    /**
+     * The address of the stream names no language, so the page does.
+     *
+     * @param list<string> $supported
+     */
+    #[Test]
+    #[DataProvider('placesToDrawIn')]
+    public function the_page_names_its_language_beside_its_session(array $supported, string $named): void
+    {
+        $before = (new \ReflectionClass(LocaleContextStore::class))->getStaticProperties();
+        LocaleContextStore::setLocale('uk');
+        LocaleContextStore::setSupportedLocales($supported);
+        try {
+            $html = $this->call('live');
+        } finally {
+            foreach ($before as $property => $value) {
+                (new \ReflectionProperty(LocaleContextStore::class, $property))->setValue(null, $value);
+            }
+        }
+
+        self::assertSame(1, preg_match('~<meta name="semitexa-ui-transport-mode" content="live">(.*)$~s', $html, $after), $html);
+        self::assertSame($named, $after[1]);
     }
 
     #[Test]

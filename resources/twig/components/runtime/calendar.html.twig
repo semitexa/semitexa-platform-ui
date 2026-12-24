@@ -19,6 +19,8 @@
  # are the browser's, for the nearest `lang`.
  #}
 {%- set _cal_endpoint = endpoint|default('/platform/calendar/events') -%}
+{# Asked in the language of the page, as a grid's feed is. #}
+{%- if _cal_endpoint matches '~^/(?![/\\\\])~' -%}{%- set _cal_endpoint = locale_url(_cal_endpoint) -%}{%- endif -%}
 {%- set _cal_feed     = feed|default('platform-ui.calendar.events') -%}
 {%- set _cal_view     = view|default('month') -%}
 {%- set _cal_user     = userId|default('') -%}

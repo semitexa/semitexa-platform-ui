@@ -1,18 +1,18 @@
 // Runs the SHIPPED event-runtime.js on a live page whose KISS stream the
 // server refuses, for EventRuntimeKissRetryAfterRefusalTest.
-// stdin: {runtime, steps, deferred?, mode?}; deferred is the page's deferred
+// stdin: {runtime, steps, deferred?, mode?, locale?}; deferred is the page's deferred
 // request id (its first stream carries it), mode the page's transport mode
-// (live by default). A step is {subscribe: '<feed>'} (a feed subscribes
+// (live by default), locale the language the page names. A step is {subscribe: '<feed>'} (a feed subscribes
 // through window.SemitexaUi.sse), {refuse: true} (the newest open stream fails
 // before it connected, as a 429 does), {connect: true} (the newest open stream
 // connects), {elapse: ms} (the clock moves; timeouts due fire) or {swap: true | '<session>'}
-// (a shell navigation swapped the page in, with a session of its own when named), {deny: '<feed>'} (the server answers
+// (a shell navigation swapped the page in, with a session of its own when named, in the step's `locale`), {deny: '<feed>'} (the server answers
 // that feed's latest subscribe with `ui.error`, or with the step's `as`; '' names an
 // id nobody holds), {frame: '<feed>'} (its rows, or the step's `rows`, arrive), {view: '<feed>'}
 // and {leave: '<feed>'} (its consumer sends a view, or unsubscribes), {dispatched: true} (a UI event's
 // answer streamed a patch: a drain page opens its drain) or {close: true} (the
 // newest open stream gets the server's `close` frame).
-// stdout: the streams the page opened (url, closed), what each feed heard
+// stdout: the streams the page opened (url, closed) and the language each names, what each feed heard
 // (unavailable with its paused flag, resumed), the stream controls posted
 // through HUG, the transport events the page heard, and the timeouts left.
 import { readFileSync } from 'node:fs';
@@ -36,6 +36,7 @@ const docListeners = {};
 const heard = [];
 const meta = (content) => ({ getAttribute: (n) => (n === 'content' ? content : null) });
 const metas = { 'semitexa-ui-sse-session': meta(SESSION), 'semitexa-ui-transport-mode': meta(scenario.mode || 'live') };
+if (typeof scenario.locale === 'string') { metas['semitexa-ui-locale'] = meta(scenario.locale); }
 const stubElement = () => ({
     addEventListener() {}, removeEventListener() {}, appendChild() {}, setAttribute() {}, getAttribute() { return null; },
     querySelector() { return null; }, querySelectorAll() { return []; }, contains() { return false; }, children: [], style: {},
@@ -140,6 +141,7 @@ for (const step of scenario.steps) {
         (newestOpen().listeners['ui.collection.data'] || []).forEach((fn) => fn({ data }));
     } else if (step.swap) {
         if (typeof step.swap === 'string') { metas['semitexa-ui-sse-session'] = meta(step.swap); }
+        if (typeof step.locale === 'string') { metas['semitexa-ui-locale'] = meta(step.locale); }
         fakeDocument.dispatchEvent(new FakeEvent('semitexa:navigation:swapped'));
     } else if (step.elapse) {
         const until = clock + step.elapse;
@@ -157,6 +159,7 @@ for (const step of scenario.steps) {
 
 process.stdout.write(JSON.stringify({
     streams: streams.map((s) => ({ kiss: s.url.includes('/__semitexa_kiss'), live: s.url.includes('mode=live'), deferred: s.url.includes('deferred_request_id='), closed: s.closed })),
+    languages: streams.map((s) => new URL(s.url, 'http://localhost').searchParams.get('locale')),
     feeds,
     rows,
     hugs,

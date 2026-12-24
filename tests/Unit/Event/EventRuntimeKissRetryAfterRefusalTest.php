@@ -250,6 +250,29 @@ final class EventRuntimeKissRetryAfterRefusalTest extends TestCase
         self::assertSame([], $seen['pendingTimeouts'], 'the old page\'s wait is cleared with its streams');
     }
 
+    /** The address of the stream has no language of its own: a feed of a page at /uk/... sent its rows in the site's default one. */
+    #[Test]
+    public function every_stream_of_a_page_names_the_language_of_that_page(): void
+    {
+        $seen = $this->pageSees([
+            ['subscribe' => 'grid'],
+            ['refuse' => true],
+            ['elapse' => 30000],
+            ['connect' => true],
+            ['swap' => 'sess_english', 'locale' => 'en'],
+        ], 'req-abc', locale: 'uk');
+        self::assertSame(['uk', 'uk', 'en'], $seen['languages'], 'the first with the deferred parts, the one after the wait, and the next page\'s');
+
+        $seen = $this->pageSees([['subscribe' => 'grid'], ['dispatched' => true]], null, 'drain', 'uk');
+        self::assertSame(['uk', 'uk'], $seen['languages'], 'the live one a feed needs on a drain page, and a drain');
+
+        $seen = $this->pageSees([['subscribe' => 'grid']], locale: 'uk&mode=drain');
+        self::assertSame(['uk&mode=drain'], $seen['languages'], 'it stays one value');
+        self::assertSame([true], array_column($seen['streams'], 'live'));
+
+        self::assertSame([null], $this->pageSees([['subscribe' => 'grid']])['languages'], 'a page that names none');
+    }
+
     /**
      * @param array{heard: list<array{type: string, retrying: ?bool, attempts: ?int, retryInMs: ?int}>} $seen
      * @return list<array{type: string, retrying: ?bool, attempts: ?int, retryInMs: ?int}>
@@ -261,9 +284,9 @@ final class EventRuntimeKissRetryAfterRefusalTest extends TestCase
 
     /**
      * @param list<array<string, mixed>> $steps
-     * @return array{streams: list<array{kiss: bool, live: bool, deferred: bool, closed: bool}>, feeds: array<string, list<list<mixed>>>, rows: array<string, list<list<string>>>, hugs: list<array{op: string, feed: string, id: string}>, heard: list<array{type: string, retrying: ?bool, attempts: ?int, retryInMs: ?int}>, pendingTimeouts: list<int>}
+     * @return array{streams: list<array{kiss: bool, live: bool, deferred: bool, closed: bool}>, languages: list<?string>, feeds: array<string, list<list<mixed>>>, rows: array<string, list<list<string>>>, hugs: list<array{op: string, feed: string, id: string}>, heard: list<array{type: string, retrying: ?bool, attempts: ?int, retryInMs: ?int}>, pendingTimeouts: list<int>}
      */
-    private function pageSees(array $steps, ?string $deferredRequestId = null, string $mode = 'live'): array
+    private function pageSees(array $steps, ?string $deferredRequestId = null, string $mode = 'live', ?string $locale = null): array
     {
         // No skip: node is part of the image the framework runs in.
         $node = trim((string) @shell_exec('command -v node 2>/dev/null'));
@@ -271,7 +294,7 @@ final class EventRuntimeKissRetryAfterRefusalTest extends TestCase
 
         $process = proc_open([$node, self::HARNESS], [0 => ['pipe', 'r'], 1 => ['pipe', 'w'], 2 => ['pipe', 'w']], $pipes);
         self::assertIsResource($process, 'could not start node');
-        fwrite($pipes[0], json_encode(['runtime' => self::RUNTIME, 'steps' => $steps] + ($deferredRequestId !== null ? ['deferred' => $deferredRequestId] : []) + ['mode' => $mode], \JSON_THROW_ON_ERROR));
+        fwrite($pipes[0], json_encode(['runtime' => self::RUNTIME, 'steps' => $steps] + ($deferredRequestId !== null ? ['deferred' => $deferredRequestId] : []) + ($locale !== null ? ['locale' => $locale] : []) + ['mode' => $mode], \JSON_THROW_ON_ERROR));
         fclose($pipes[0]);
         $stdout = (string) stream_get_contents($pipes[1]);
         $stderr = (string) stream_get_contents($pipes[2]);
@@ -287,7 +310,7 @@ final class EventRuntimeKissRetryAfterRefusalTest extends TestCase
             $seen['heard'][$i] += ['retrying' => null, 'attempts' => null, 'retryInMs' => null];
         }
 
-        /** @var array{streams: list<array{kiss: bool, live: bool, deferred: bool, closed: bool}>, feeds: array<string, list<list<mixed>>>, rows: array<string, list<list<string>>>, hugs: list<array{op: string, feed: string, id: string}>, heard: list<array{type: string, retrying: ?bool, attempts: ?int, retryInMs: ?int}>, pendingTimeouts: list<int>} $seen */
+        /** @var array{streams: list<array{kiss: bool, live: bool, deferred: bool, closed: bool}>, languages: list<?string>, feeds: array<string, list<list<mixed>>>, rows: array<string, list<list<string>>>, hugs: list<array{op: string, feed: string, id: string}>, heard: list<array{type: string, retrying: ?bool, attempts: ?int, retryInMs: ?int}>, pendingTimeouts: list<int>} $seen */
         return $seen;
     }
 }
