@@ -17,8 +17,8 @@ next release tag. This file is machine-read by `update:changelog` and the OS
   shown, the pages and the rows per page stand under the table.
 
 ### Fixed
-- A grid or live block whose subscription the server refused stayed empty or stale without a word. It now reads its rows once
-  without the live stream, as on a page that has none, and the console names the feed and the reason.
+- A grid whose subscription the server refused stayed empty without a word. It now reads its rows without the live stream, and
+  the console names the feed and the reason. The feed is asked for again when the stream reconnects.
 
 ## 2026.12.02.0845 — 2026-12-02
 

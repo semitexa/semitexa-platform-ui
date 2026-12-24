@@ -2950,8 +2950,8 @@ import { withCsrf, mount, envelope, hug } from 'platform-ui/core';
      *   onFrame(frame) = called with each demuxed frame body,
      *   onUnavailable(paused) = optional; there is no stream to listen on and
      *   the caller pulls. `paused` is false when the page's KISS stream failed
-     *   before it ever connected, or the server refused this feed, and this
-     *   subscription is dropped, true when
+     *   before it ever connected and this subscription is dropped, true when
+     *   the server refused this feed (asked for again on a reconnect) or
      *   the page navigated to has no session and the subscription waits,
      *   onResumed() = optional; a later page has a stream and the paused
      *   subscription is live on it again.
@@ -3095,8 +3095,12 @@ import { withCsrf, mount, envelope, hug } from 'platform-ui/core';
                 if (s.session === null && KISS_RETRY[sessionId]) {
                     continue;
                 }
+                var wasPaused = s.session === null;
                 s.session = sessionId;
                 postStreamControl('subscribe', s.feed, s.params, sessionId, id, s.patches === true);
+                if (wasPaused && typeof s.onResumed === 'function') {
+                    try { s.onResumed(); } catch (cbErr) { reportCallbackError(cbErr); }
+                }
             }
         }
     }
@@ -3156,8 +3160,10 @@ import { withCsrf, mount, envelope, hug } from 'platform-ui/core';
 
     /**
      * The server answered one feed's subscribe with `ui.error`: it holds no
-     * subscription under that id, so no frame will come. The feed is dropped
-     * here too and pulls; the page's other feeds stay live.
+     * subscription under that id, so no frame will come. That feed pauses and
+     * pulls; the others stay live. It is asked for again when the stream
+     * reconnects: the reason may be over by then (a database that was down, a
+     * page at its limit of live feeds).
      */
     function refusedSubscription(parsed) {
         var sid = parsed.streaming_id;
@@ -3165,12 +3171,15 @@ import { withCsrf, mount, envelope, hug } from 'platform-ui/core';
             return;
         }
         var s = SSE_SUBSCRIPTIONS[sid];
-        delete SSE_SUBSCRIPTIONS[sid];
+        if (s.session === null) {
+            return;
+        }
+        s.session = null;
         if (typeof console !== 'undefined' && console.warn) {
-            console.warn('[semitexa-ui] the server refused a live feed (' + String(parsed.error || 'no reason given') + '); it is not updated live until the page is reloaded: ' + s.feed);
+            console.warn('[semitexa-ui] the server refused a live feed (' + String(parsed.error || 'no reason given') + '); it is asked for again when the stream reconnects: ' + s.feed);
         }
         if (typeof s.onUnavailable === 'function') {
-            try { s.onUnavailable(false); } catch (cbErr) { reportCallbackError(cbErr); }
+            try { s.onUnavailable(true); } catch (cbErr) { reportCallbackError(cbErr); }
         }
     }
 

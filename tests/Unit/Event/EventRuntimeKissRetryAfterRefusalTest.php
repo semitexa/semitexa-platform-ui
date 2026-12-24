@@ -53,9 +53,9 @@ final class EventRuntimeKissRetryAfterRefusalTest extends TestCase
         self::assertSame([], $seen['pendingTimeouts']);
     }
 
-    /** One feed over the connection's limit: it alone pulls, and is not asked for again. */
+    /** One feed over the limit, or whose first run failed: it alone pulls, until a reconnect asks for it again. */
     #[Test]
-    public function a_feed_the_server_refuses_pulls_and_leaves_the_others_live(): void
+    public function a_feed_the_server_refuses_pulls_and_is_asked_for_again_on_a_reconnect(): void
     {
         $seen = $this->pageSees([
             ['subscribe' => 'grid'],
@@ -63,11 +63,17 @@ final class EventRuntimeKissRetryAfterRefusalTest extends TestCase
             ['connect' => true],
             ['deny' => ''],
             ['deny' => 'grid'],
+            ['deny' => 'grid'],
+            ['connect' => true],
+            ['deny' => 'grid'],
             ['connect' => true],
         ]);
-        self::assertSame([['subscribed', false], ['unavailable', false]], $seen['feeds']['grid']);
-        self::assertSame([['subscribed', false]], $seen['feeds']['chart']);
-        self::assertSame(['grid', 'chart', 'chart'], array_column($seen['hugs'], 'feed'), 'a reconnect asks for the live one only');
+        self::assertSame([
+            ['subscribed', false], ['unavailable', true], ['resumed'], ['unavailable', true], ['resumed'],
+        ], $seen['feeds']['grid'], 'one pull for each refusal, and live again after the last');
+        self::assertSame([['subscribed', false]], $seen['feeds']['chart'], 'the other feed never stopped');
+        self::assertSame(['grid', 'chart', 'grid', 'chart', 'grid', 'chart'], array_column($seen['hugs'], 'feed'));
+        self::assertCount(1, $seen['streams']);
     }
 
     #[Test]
