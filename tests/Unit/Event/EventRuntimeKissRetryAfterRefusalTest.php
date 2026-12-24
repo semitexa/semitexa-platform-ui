@@ -110,6 +110,13 @@ final class EventRuntimeKissRetryAfterRefusalTest extends TestCase
         $seen = $this->pageSees([['subscribe' => 'grid'], ['connect' => true], ['connect' => true], ['deny' => 'grid'], ['view' => 'grid'], ['leave' => 'grid']]);
         self::assertSame(['subscribe', 'subscribe', 'view', 'unsubscribe'], array_column($seen['hugs'], 'op'), 'the one the server took hears of a new view and of the end');
         self::assertCount(1, array_unique(array_column($seen['hugs'], 'id')));
+
+        $seen = $this->pageSees([
+            ['subscribe' => 'grid'], ['connect' => true], ['connect' => true], ['deny' => 'grid'], ['view' => 'grid'],
+            ['frame' => 'grid', 'rows' => ['page 1']], ['frame' => 'grid', 'rows' => ['page 2']],
+        ]);
+        self::assertSame($live, $seen['feeds']['grid']);
+        self::assertSame([['page 1'], ['page 2']], $seen['rows']['grid'], 'the answer to the view it sent comes last, and stays');
     }
 
     /** Its live stream is refused: the rows a drain brings do not make it live, there is nothing to hear the next ones on. */
@@ -251,7 +258,7 @@ final class EventRuntimeKissRetryAfterRefusalTest extends TestCase
 
     /**
      * @param list<array<string, mixed>> $steps
-     * @return array{streams: list<array{kiss: bool, live: bool, deferred: bool, closed: bool}>, feeds: array<string, list<list<mixed>>>, hugs: list<array{op: string, feed: string, id: string}>, heard: list<array{type: string, retrying: ?bool, attempts: ?int, retryInMs: ?int}>, pendingTimeouts: list<int>}
+     * @return array{streams: list<array{kiss: bool, live: bool, deferred: bool, closed: bool}>, feeds: array<string, list<list<mixed>>>, rows: array<string, list<list<string>>>, hugs: list<array{op: string, feed: string, id: string}>, heard: list<array{type: string, retrying: ?bool, attempts: ?int, retryInMs: ?int}>, pendingTimeouts: list<int>}
      */
     private function pageSees(array $steps, ?string $deferredRequestId = null, string $mode = 'live'): array
     {
@@ -277,7 +284,7 @@ final class EventRuntimeKissRetryAfterRefusalTest extends TestCase
             $seen['heard'][$i] += ['retrying' => null, 'attempts' => null, 'retryInMs' => null];
         }
 
-        /** @var array{streams: list<array{kiss: bool, live: bool, deferred: bool, closed: bool}>, feeds: array<string, list<list<mixed>>>, hugs: list<array{op: string, feed: string, id: string}>, heard: list<array{type: string, retrying: ?bool, attempts: ?int, retryInMs: ?int}>, pendingTimeouts: list<int>} $seen */
+        /** @var array{streams: list<array{kiss: bool, live: bool, deferred: bool, closed: bool}>, feeds: array<string, list<list<mixed>>>, rows: array<string, list<list<string>>>, hugs: list<array{op: string, feed: string, id: string}>, heard: list<array{type: string, retrying: ?bool, attempts: ?int, retryInMs: ?int}>, pendingTimeouts: list<int>} $seen */
         return $seen;
     }
 }

@@ -8,7 +8,7 @@
 // connects), {elapse: ms} (the clock moves; timeouts due fire) or {swap: true | '<session>'}
 // (a shell navigation swapped the page in, with a session of its own when named), {deny: '<feed>'} (the server answers
 // that feed's latest subscribe with `ui.error`, or with the step's `as`; '' names an
-// id nobody holds), {frame: '<feed>'} (its rows arrive), {view: '<feed>'}
+// id nobody holds), {frame: '<feed>'} (its rows, or the step's `rows`, arrive), {view: '<feed>'}
 // and {leave: '<feed>'} (its consumer sends a view, or unsubscribes), {dispatched: true} (a UI event's
 // answer streamed a patch: a drain page opens its drain) or {close: true} (the
 // newest open stream gets the server's `close` frame).
@@ -97,6 +97,7 @@ new Function(
 
 const feeds = {};
 const handles = {};
+const rows = {};
 const newestOpen = () => [...streams].reverse().find((s) => !s.closed);
 const settle = () => new Promise((resolve) => setImmediate(resolve));
 
@@ -105,7 +106,7 @@ for (const step of scenario.steps) {
         const name = step.subscribe;
         feeds[name] = [];
         const handle = fakeWindow.SemitexaUi.sse.subscribe(
-            { feed: name }, {}, () => {},
+            { feed: name }, {}, (frame) => { if (frame._type === 'ui.collection.data') { (rows[name] ||= []).push(frame.data); } },
             (paused) => feeds[name].push(['unavailable', paused]),
             () => feeds[name].push(['resumed']),
         );
@@ -135,7 +136,7 @@ for (const step of scenario.steps) {
         (newestOpen().listeners[step.as || 'ui.error'] || []).forEach((fn) => fn({ data }));
     } else if (step.frame) {
         const asked = hugs.filter((h) => h.op === 'subscribe' && h.feed === step.frame).pop();
-        const data = JSON.stringify({ _type: 'ui.collection.data', streaming_id: asked.id, data: [] });
+        const data = JSON.stringify({ _type: 'ui.collection.data', streaming_id: asked.id, data: step.rows || [] });
         (newestOpen().listeners['ui.collection.data'] || []).forEach((fn) => fn({ data }));
     } else if (step.swap) {
         if (typeof step.swap === 'string') { metas['semitexa-ui-sse-session'] = meta(step.swap); }
@@ -157,6 +158,7 @@ for (const step of scenario.steps) {
 process.stdout.write(JSON.stringify({
     streams: streams.map((s) => ({ kiss: s.url.includes('/__semitexa_kiss'), live: s.url.includes('mode=live'), deferred: s.url.includes('deferred_request_id='), closed: s.closed })),
     feeds,
+    rows,
     hugs,
     heard,
     pendingTimeouts: timeouts.map((t) => t.at - clock),
