@@ -2358,6 +2358,7 @@ import { withCsrf, mount, envelope, hug } from 'platform-ui/core';
                 message: parsed,
                 url: url
             });
+            refusedSubscription(parsed);
         });
 
         source.addEventListener('close', function (ev) {
@@ -2949,7 +2950,8 @@ import { withCsrf, mount, envelope, hug } from 'platform-ui/core';
      *   onFrame(frame) = called with each demuxed frame body,
      *   onUnavailable(paused) = optional; there is no stream to listen on and
      *   the caller pulls. `paused` is false when the page's KISS stream failed
-     *   before it ever connected and this subscription is dropped, true when
+     *   before it ever connected, or the server refused this feed, and this
+     *   subscription is dropped, true when
      *   the page navigated to has no session and the subscription waits,
      *   onResumed() = optional; a later page has a stream and the paused
      *   subscription is live on it again.
@@ -3150,6 +3152,26 @@ import { withCsrf, mount, envelope, hug } from 'platform-ui/core';
                 try { s.onUnavailable(true); } catch (cbErr) { reportCallbackError(cbErr); }
             }
         });
+    }
+
+    /**
+     * The server answered one feed's subscribe with `ui.error`: it holds no
+     * subscription under that id, so no frame will come. The feed is dropped
+     * here too and pulls; the page's other feeds stay live.
+     */
+    function refusedSubscription(parsed) {
+        var sid = parsed.streaming_id;
+        if (typeof sid !== 'string' || !Object.prototype.hasOwnProperty.call(SSE_SUBSCRIPTIONS, sid)) {
+            return;
+        }
+        var s = SSE_SUBSCRIPTIONS[sid];
+        delete SSE_SUBSCRIPTIONS[sid];
+        if (typeof console !== 'undefined' && console.warn) {
+            console.warn('[semitexa-ui] the server refused a live feed (' + String(parsed.error || 'no reason given') + '); it is not updated live until the page is reloaded: ' + s.feed);
+        }
+        if (typeof s.onUnavailable === 'function') {
+            try { s.onUnavailable(false); } catch (cbErr) { reportCallbackError(cbErr); }
+        }
     }
 
     /** Report a consumer's exception without unwinding the caller (the demux loop). */

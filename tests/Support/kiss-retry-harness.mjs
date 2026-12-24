@@ -6,7 +6,8 @@
 // through window.SemitexaUi.sse), {refuse: true} (the newest open stream fails
 // before it connected, as a 429 does), {connect: true} (the newest open stream
 // connects), {elapse: ms} (the clock moves; timeouts due fire) or {swap: true}
-// (a shell navigation swapped the page in), {dispatched: true} (a UI event's
+// (a shell navigation swapped the page in), {deny: '<feed>'} (the server answers
+// that feed's latest subscribe with `ui.error`; '' names an id nobody holds), {dispatched: true} (a UI event's
 // answer streamed a patch: a drain page opens its drain) or {close: true} (the
 // newest open stream gets the server's `close` frame).
 // stdout: the streams the page opened (url, closed), what each feed heard
@@ -120,6 +121,10 @@ for (const step of scenario.steps) {
     } else if (step.close) {
         const s = newestOpen();
         (s.listeners.close || []).forEach((fn) => fn({ data: '{}' }));
+    } else if (typeof step.deny === 'string') {
+        const asked = hugs.filter((h) => h.op === 'subscribe' && h.feed === step.deny).pop();
+        const data = JSON.stringify({ _type: 'ui.error', streaming_id: asked ? asked.id : 'sse_nobody', error: 'subscribe_limit' });
+        (newestOpen().listeners['ui.error'] || []).forEach((fn) => fn({ data }));
     } else if (step.swap) {
         fakeDocument.dispatchEvent(new FakeEvent('semitexa:navigation:swapped'));
     } else if (step.elapse) {

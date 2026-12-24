@@ -53,6 +53,23 @@ final class EventRuntimeKissRetryAfterRefusalTest extends TestCase
         self::assertSame([], $seen['pendingTimeouts']);
     }
 
+    /** One feed over the connection's limit: it alone pulls, and is not asked for again. */
+    #[Test]
+    public function a_feed_the_server_refuses_pulls_and_leaves_the_others_live(): void
+    {
+        $seen = $this->pageSees([
+            ['subscribe' => 'grid'],
+            ['subscribe' => 'chart'],
+            ['connect' => true],
+            ['deny' => ''],
+            ['deny' => 'grid'],
+            ['connect' => true],
+        ]);
+        self::assertSame([['subscribed', false], ['unavailable', false]], $seen['feeds']['grid']);
+        self::assertSame([['subscribed', false]], $seen['feeds']['chart']);
+        self::assertSame(['grid', 'chart', 'chart'], array_column($seen['hugs'], 'feed'), 'a reconnect asks for the live one only');
+    }
+
     #[Test]
     public function a_retry_opens_the_plain_live_stream_not_the_expired_deferred_one(): void
     {
