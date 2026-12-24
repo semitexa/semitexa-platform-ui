@@ -8,7 +8,8 @@
 // connects), {elapse: ms} (the clock moves; timeouts due fire) or {swap: true | '<session>'}
 // (a shell navigation swapped the page in, with a session of its own when named), {deny: '<feed>'} (the server answers
 // that feed's latest subscribe with `ui.error`, or with the step's `as`; '' names an
-// id nobody holds), {frame: '<feed>'} (its rows arrive), {dispatched: true} (a UI event's
+// id nobody holds), {frame: '<feed>'} (its rows arrive), {view: '<feed>'}
+// and {leave: '<feed>'} (its consumer sends a view, or unsubscribes), {dispatched: true} (a UI event's
 // answer streamed a patch: a drain page opens its drain) or {close: true} (the
 // newest open stream gets the server's `close` frame).
 // stdout: the streams the page opened (url, closed), what each feed heard
@@ -95,6 +96,7 @@ new Function(
 )((opts) => opts, () => ({}), (x) => x, hug, fakeWindow, fakeDocument, FakeEvent, FakeEvent, FakeEventSource, fakeMath, fakeSetTimeout, fakeClearTimeout, undefined, () => Promise.resolve({ ok: true, status: 200, text: () => Promise.resolve('') }));
 
 const feeds = {};
+const handles = {};
 const newestOpen = () => [...streams].reverse().find((s) => !s.closed);
 const settle = () => new Promise((resolve) => setImmediate(resolve));
 
@@ -108,6 +110,11 @@ for (const step of scenario.steps) {
             () => feeds[name].push(['resumed']),
         );
         feeds[name].push(['subscribed', handle.degraded]);
+        handles[name] = handle;
+    } else if (step.view) {
+        handles[step.view].view({ page: 2 });
+    } else if (step.leave) {
+        handles[step.leave].unsubscribe();
     } else if (step.refuse) {
         const s = newestOpen();
         if (!s) { throw new Error('no open stream to refuse'); }

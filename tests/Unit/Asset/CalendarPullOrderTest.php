@@ -25,9 +25,13 @@ final class CalendarPullOrderTest extends TestCase
             'the feed came back first',
         );
         self::assertSame(
-            [[], [], [], ['Second']],
+            [[], [], ['First'], ['Second']],
             $this->shows([['pull' => true], ['pull' => true], ['answer' => 'First'], ['answer' => 'Second']]),
-            'two pulls: the last one asked is the one shown',
+        );
+        self::assertSame(
+            [[], [], [], ['Only']],
+            $this->shows([['pull' => true], ['pull' => true], ['fail' => true], ['answer' => 'Only']]),
+            'the newer pull failed: the older one is all there is',
         );
     }
 

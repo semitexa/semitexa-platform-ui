@@ -43,6 +43,7 @@ final class EventRuntimeKissRetryAfterRefusalTest extends TestCase
             ['refuse' => true],
             ['elapse' => 60000],
             ['connect' => true],
+            ['frame' => 'grid'],
         ]);
         self::assertCount(3, $seen['streams'], 'opened at once, after 30 s, after 60 more');
         self::assertSame(['kiss' => true, 'live' => true, 'deferred' => false, 'closed' => false], $seen['streams'][2]);
@@ -98,11 +99,17 @@ final class EventRuntimeKissRetryAfterRefusalTest extends TestCase
         $live = [['subscribed', false], ['unavailable', true], ['resumed']];
 
         $seen = $this->pageSees([...$refusedAndAskedAgain, ['swap' => 'sess_next'], ['elapse' => 1000]]);
-        self::assertSame($live, $seen['feeds']['grid'], 'moved to the next page before its first rows came');
+        self::assertSame([['subscribed', false], ['unavailable', true]], $seen['feeds']['grid'], 'moved to the next page: asked for, not live');
+        $seen = $this->pageSees([...$refusedAndAskedAgain, ['swap' => 'sess_next'], ['elapse' => 1000], ['frame' => 'grid'], ['frame' => 'grid']]);
+        self::assertSame($live, $seen['feeds']['grid'], 'live there with its first rows');
 
         $seen = $this->pageSees([['subscribe' => 'grid'], ['connect' => true], ['connect' => true], ['deny' => 'grid'], ['frame' => 'grid'], ['frame' => 'grid']]);
         self::assertSame($live, $seen['feeds']['grid'], 'the first subscribe was refused, the second taken');
         self::assertCount(2, $seen['hugs']);
+
+        $seen = $this->pageSees([['subscribe' => 'grid'], ['connect' => true], ['connect' => true], ['deny' => 'grid'], ['view' => 'grid'], ['leave' => 'grid']]);
+        self::assertSame(['subscribe', 'subscribe', 'view', 'unsubscribe'], array_column($seen['hugs'], 'op'), 'the one the server took hears of a new view and of the end');
+        self::assertCount(1, array_unique(array_column($seen['hugs'], 'id')));
     }
 
     #[Test]
@@ -130,6 +137,7 @@ final class EventRuntimeKissRetryAfterRefusalTest extends TestCase
             ['refuse' => true],
             ['subscribe' => 'chart'],
             ['connect' => true],
+            ['frame' => 'grid'],
             ['elapse' => 400000],
         ], 'req-abc');
         self::assertCount(2, $seen['streams']);
@@ -156,6 +164,7 @@ final class EventRuntimeKissRetryAfterRefusalTest extends TestCase
             ['connect' => true],
             ['elapse' => 30000],
             ['connect' => true],
+            ['frame' => 'grid'],
         ], null, 'drain');
         self::assertSame([true, false, false, true], array_column($seen['streams'], 'live'), 'live refused, the drain twice, then the live retry');
         self::assertSame([['subscribed', false], ['unavailable', true], ['resumed']], $seen['feeds']['grid']);
@@ -175,6 +184,7 @@ final class EventRuntimeKissRetryAfterRefusalTest extends TestCase
             ['refuse' => true],
             ['elapse' => 30000],
             ['connect' => true],
+            ['frame' => 'grid'],
         ], null, 'drain');
         self::assertSame([true, false, true], array_column($seen['streams'], 'live'), 'live refused, the drain refused, then the live retry');
         self::assertSame([['subscribed', false], ['unavailable', true], ['resumed']], $seen['feeds']['grid']);

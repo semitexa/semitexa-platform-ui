@@ -148,7 +148,8 @@ final class EventRuntimeSseReviveReconnectTest extends TestCase
         self::assertStringNotContainsString('delete SSE_SUBSCRIPTIONS', $pause[0], 'the next live page moves it back.');
         preg_match('/function rehomeSubscriptions\(\) \{.*?\n    \}/s', $code, $rehome);
         self::assertNotEmpty($rehome);
-        self::assertStringContainsString('s.onResumed()', $rehome[0]);
+        // verify:accept-test-change it hears that it is live with its first frame, not with the POST (platform-ui#115)
+        self::assertStringContainsString('s.resuming = s.resuming === true || s.session === null;', $rehome[0]);
     }
 
     #[Test]

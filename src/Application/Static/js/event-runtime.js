@@ -2953,7 +2953,8 @@ import { withCsrf, mount, envelope, hug } from 'platform-ui/core';
      *   before it ever connected and this subscription is dropped, true when
      *   the server refused this feed (asked for again on a reconnect) or
      *   the page navigated to has no session and the subscription waits,
-     *   onResumed() = optional; a later page has a stream and the paused
+     *   onResumed() = optional; the first frame of a paused feed that was asked
+     *   for again, on this page or a later one: the
      *   subscription is live on it again.
      * Returns { degraded, subscriptionId, view(params), unsubscribe() }. When
      * `degraded` is true the page has no KISS session — the caller pulls.
@@ -3097,6 +3098,7 @@ import { withCsrf, mount, envelope, hug } from 'platform-ui/core';
                 }
                 // Asked for, not live yet: the consumer keeps pulling until a frame says the server has it.
                 s.resuming = s.resuming === true || s.session === null;
+                s.refused = false;
                 s.session = sessionId;
                 postStreamControl('subscribe', s.feed, s.params, sessionId, id, s.patches === true);
             }
@@ -3130,16 +3132,13 @@ import { withCsrf, mount, envelope, hug } from 'platform-ui/core';
         ensureKissOpen(sessionId);
         stale.forEach(function (id) {
             var s = SSE_SUBSCRIPTIONS[id];
-            var wasPaused = s.session === null || s.resuming === true;
             delete SSE_SUBSCRIPTIONS[id];
             s.id = mintHexPrefixedId('sse_', 16);
-            s.resuming = false;
+            s.resuming = s.resuming === true || s.session === null; // live with its first frame
+            s.refused = false;
             SSE_SUBSCRIPTIONS[s.id] = s;
             s.session = sessionId;
             postStreamControl('subscribe', s.feed, s.params, sessionId, s.id, s.patches === true);
-            if (wasPaused && typeof s.onResumed === 'function') {
-                try { s.onResumed(); } catch (cbErr) { reportCallbackError(cbErr); }
-            }
         });
     }
 
@@ -3177,12 +3176,13 @@ import { withCsrf, mount, envelope, hug } from 'platform-ui/core';
             return;
         }
         var s = SSE_SUBSCRIPTIONS[sid];
-        if (s.session === null) {
+        if (s.refused === true) {
             return;
         }
-        s.refusedOn = s.session;
-        s.session = null;
-        s.resuming = false;
+        // Its session stays: a second subscribe may be on its way, and what the
+        // consumer says meanwhile (a new view, goodbye) must reach that one.
+        s.refused = true;
+        s.resuming = true;
         if (typeof console !== 'undefined' && console.warn) {
             console.warn('[semitexa-ui] the server refused a live feed (' + String(parsed.error || 'no reason given') + '); it is asked for again when the stream reconnects: ' + s.feed);
         }
@@ -3214,13 +3214,9 @@ import { withCsrf, mount, envelope, hug } from 'platform-ui/core';
         }
         var s = SSE_SUBSCRIPTIONS[sid];
         var refused = isRefusal(parsed);
-        // Refused, and yet its rows are here: a second subscribe was on its way and the server took it.
-        if (!refused && s.session === null && s.refusedOn && s.refusedOn === readPageSseSessionId()) {
-            s.session = s.refusedOn;
-            s.resuming = true;
-        }
         if (s.resuming === true && !refused) {
             s.resuming = false;
+            s.refused = false;
             if (typeof s.onResumed === 'function') {
                 try { s.onResumed(); } catch (resumeErr) { reportCallbackError(resumeErr); }
             }

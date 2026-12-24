@@ -71,8 +71,10 @@ final class EventRuntimeRehomeMintsSubscriptionIdTest extends TestCase
             rehomeSubscriptions();
             session = 'sse_page_three';
             rehomeSubscriptions();
+            var askedFor = resumed;
+            routeSubscriptionFrame({ _type: 'ui.collection.data', streaming_id: handle.subscriptionId });
 
-            out({ first: first, second: handle.subscriptionId, posts: posts, resumed: resumed });
+            out({ first: first, second: handle.subscriptionId, posts: posts, askedFor: askedFor, resumed: resumed });
             JS);
 
         self::assertNotSame($run['first'], $run['second']);
@@ -83,7 +85,8 @@ final class EventRuntimeRehomeMintsSubscriptionIdTest extends TestCase
             ],
             $run['posts'],
         );
-        self::assertSame(1, $run['resumed']);
+        // verify:accept-test-change a POST may be lost or refused, so the first frame says the feed is live (platform-ui#115)
+        self::assertSame([0, 1], [$run['askedFor'], $run['resumed']], 'asked for is not live; its first frame is');
     }
 
     #[Test]
@@ -161,7 +164,7 @@ final class EventRuntimeRehomeMintsSubscriptionIdTest extends TestCase
 
         $source = (string) file_get_contents(self::JS);
         $functions = '';
-        foreach (['sseSubscribe', 'resubscribeAll', 'rehomeSubscriptions', 'pauseSubscriptions'] as $name) {
+        foreach (['sseSubscribe', 'resubscribeAll', 'rehomeSubscriptions', 'pauseSubscriptions', 'isRefusal', 'routeSubscriptionFrame'] as $name) {
             self::assertSame(1, preg_match('/^    function ' . $name . '\(.*?^    \}$/ms', $source, $match), $name . '() not found');
             $functions .= ($match[0] ?? '') . "\n";
         }
@@ -171,6 +174,7 @@ final class EventRuntimeRehomeMintsSubscriptionIdTest extends TestCase
             var minted = 0;
             var posts = [];
             var SSE_SUBSCRIPTIONS = {};
+            var SSE_DATA_FRAME_TYPE_LIST = ['ui.collection.data'];
             var KISS_RETRY = {}; // no refused live stream is waiting here
             function EventSource() {}
             function fetch() {}

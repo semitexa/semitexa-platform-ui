@@ -42,7 +42,8 @@ import {
       selected: startOfDay(new Date()),
       events: [],
       channel: null,
-      answer: 0, // grows with every pull and every live frame: a pull an answer overtook is dropped
+      asked: 0, // pulls so far, and the newest whose events, or newer live ones, are shown
+      shown: 0,
       editing: null, // null | { id?, ... } while the editor is open
     };
 
@@ -87,13 +88,14 @@ import {
     // The no-stream path: one plain JSON pull of the same window.
     function pullOnce() {
       if (S.released) { return; }
-      var asked = ++S.answer;
-      fetch(endpoint + '?' + rangeQuery(), {
+      var asked = ++S.asked;
+      var range = rangeQuery();
+      fetch(endpoint + '?' + range, {
         headers: { 'Accept': 'application/json' },
         credentials: 'same-origin'
       })
         .then(function (r) { return r.json(); })
-        .then(function (envelope) { if (!S.released && asked === S.answer) { applyEnvelope(envelope); } })
+        .then(function (envelope) { if (!S.released && asked > S.shown && range === rangeQuery()) { S.shown = asked; applyEnvelope(envelope); } })
         .catch(function () { /* leave the last render standing */ });
     }
 
@@ -126,7 +128,7 @@ import {
         params: rangeParamsObject,
         dataEvent: 'ui.collection.data',
         errorEvent: 'ui.collection.error',
-        onData: function (envelope) { S.answer++; applyEnvelope(envelope); },
+        onData: function (envelope) { S.shown = S.asked; applyEnvelope(envelope); },
         onError: function () { /* leave the last render standing */ },
         onPull: pullOnce
       });
