@@ -186,6 +186,7 @@ final class EventRuntimeKissUrlCarriesDeferredIdOnceTest extends TestCase
             }
             function readPageSseSessionId() { return 'sse_page'; }
             function readPageTransportMode() { return pageMode; }
+            function readPageLocale() { return ''; }
             function readDeferredManifest() { return { requestId: 'dr_1', bindToken: 'bt_1' }; }
             function out(value) { process.stdout.write(JSON.stringify(value)); }
 

@@ -303,8 +303,12 @@ final class EventRuntimeFormAggregateTest extends TestCase
         // one helper that resolves a component root by `[data-ui-component-
         // instance-id="<id>"]` with the id checked against IDENTIFIER_RE and
         // escaped — used for the patch sender's root and the loading state.
+        //
+        // 6 -> 7 (2026-12-25, tk-live-answers-forget-the-page-language): readPageLocale(), the
+        // meta-tag reader beside the fourth and the fifth, by the constant
+        // `meta[name="semitexa-ui-locale"]`.
         self::assertSame(
-            6,
+            7,
             substr_count($code, 'document.querySelector('),
             'A new document.querySelector callsite was added — review for selector safety.',
         );
@@ -314,7 +318,7 @@ final class EventRuntimeFormAggregateTest extends TestCase
             $code,
             'the manifest reader must keep matching on a hard-coded attribute name',
         );
-        // Four of the six querySelector callsites read by the safe
+        // Four of the seven querySelector callsites read by the safe
         // instance-id attribute pattern (the fourth: instanceRoot()). The fourth — pinned in
         // EventRuntimeAssetTest::runtime_auto_opens_canonical_kiss_when_meta_present
         // — reads the static `meta[name="semitexa-ui-sse-session"]`

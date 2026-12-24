@@ -6,6 +6,7 @@ namespace Semitexa\PlatformUi\Tests\Unit\Event;
 
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
+use Semitexa\Ssr\Application\Service\I18n\PageLanguage;
 
 /**
  * Asset-level invariants for the frontend event runtime.
@@ -616,6 +617,11 @@ final class EventRuntimeAssetTest extends TestCase
             "/SSE_TRANSPORT_MODE_META_NAME\\s*=\\s*['\"]semitexa-ui-transport-mode['\"]\\s*;/",
             $code,
             'Transport mode meta name must match the server-side helper.',
+        );
+        self::assertStringContainsString(
+            "SSE_LOCALE_META_NAME = '" . PageLanguage::META . "';",
+            $code,
+            'The runtime reads the language from the meta the server names it in.',
         );
         self::assertMatchesRegularExpression(
             "/SSE_TRANSPORT_MODE_DRAIN\\s*=\\s*['\"]drain['\"]\\s*;/",

@@ -2816,6 +2816,7 @@ import { withCsrf, mount, envelope, hug } from 'platform-ui/core';
     var SSE_SESSION_ID_SAFE_RE = /^[A-Za-z0-9][A-Za-z0-9_-]{0,127}$/;
     var SSE_SESSION_META_NAME = 'semitexa-ui-sse-session';
     var SSE_TRANSPORT_MODE_META_NAME = 'semitexa-ui-transport-mode';
+    var SSE_LOCALE_META_NAME = 'semitexa-ui-locale';
     var SSE_TRANSPORT_MODE_DRAIN = 'drain';
     var SSE_TRANSPORT_MODE_LIVE = 'live';
 
@@ -3283,6 +3284,12 @@ import { withCsrf, mount, envelope, hug } from 'platform-ui/core';
         return SSE_TRANSPORT_MODE_DRAIN;
     }
 
+    /** The language of the page; '' where it names none. The server takes one the site supports. */
+    function readPageLocale() {
+        var meta = document.querySelector && document.querySelector('meta[name="' + SSE_LOCALE_META_NAME + '"]');
+        return (meta && meta.getAttribute && meta.getAttribute('content')) || '';
+    }
+
     // The deferred manifest arrives as a <script type="application/json"> data
     // block, not as an executable assignment — an inline assignment needs a
     // nonce under a strict script-src and fails silently without one. This is
@@ -3336,6 +3343,12 @@ import { withCsrf, mount, envelope, hug } from 'platform-ui/core';
     function buildKissUrl(sessionId, mode, withDeferred) {
         var url = '/__semitexa_kiss?session_id=' + encodeURIComponent(sessionId)
             + '&mode=' + encodeURIComponent(mode);
+        // The address has no language of its own: without this a feed of a page at /uk/...
+        // sent its rows in the default one.
+        var locale = readPageLocale();
+        if (locale !== '') {
+            url += '&locale=' + encodeURIComponent(locale);
+        }
         // Unify the deferred-SSR stream into this connection: when the page
         // emitted deferred placeholders, append the one-shot deferred request
         // id so the server streams the deferred slots over the SAME connection
