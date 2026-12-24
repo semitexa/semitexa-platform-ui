@@ -70,16 +70,28 @@ final class NavigationReleaseTest extends TestCase
         self::assertSame(['said' => '2', 'loaded' => [$grid], 'shown' => false, 'left' => ['/b'], 'listening' => 0], $this->move(['js' => [['src' => $grid, 'type' => 'module']]], [$grid]));
     }
 
+    /** The second click finds the script's tag in the tab already: that is no word yet on whether it ran. */
+    #[Test]
+    public function a_link_clicked_twice_waits_both_times_for_what_the_page_needs(): void
+    {
+        $grid = '/assets/ui/js/grid.js?v=7';
+        $answer = ['js' => [['src' => $grid, 'type' => 'module']]];
+
+        self::assertSame(['said' => '2', 'loaded' => [$grid], 'shown' => true, 'left' => [], 'listening' => 0], $this->move($answer, again: true));
+        self::assertSame(['said' => '2', 'loaded' => [$grid], 'shown' => false, 'left' => ['/b'], 'listening' => 0], $this->move($answer, [$grid], again: true));
+    }
+
     /**
      * @param array{js?: list<mixed>, css?: list<mixed>}|null $answer
      * @param list<string> $unlinked the scripts of the answer that cannot run in the tab
+     * @param bool $again the link is clicked once more while the first file is on its way
      * @return array<mixed>
      */
-    private function move(?array $answer, array $unlinked = []): array
+    private function move(?array $answer, array $unlinked = [], bool $again = false): array
     {
         $process = proc_open(['node', self::ROOT . '/tests/Support/navigation-release-harness.mjs'], [['pipe', 'r'], ['pipe', 'w'], ['pipe', 'w']], $pipes);
         self::assertIsResource($process);
-        fwrite($pipes[0], json_encode(['script' => realpath(self::ROOT . '/src/Application/Static/js/navigation.js'), 'here' => self::OPEN_TAB, 'answer' => $answer === null ? null : (object) $answer, 'unlinked' => $unlinked], JSON_THROW_ON_ERROR));
+        fwrite($pipes[0], json_encode(['script' => realpath(self::ROOT . '/src/Application/Static/js/navigation.js'), 'here' => self::OPEN_TAB, 'answer' => $answer === null ? null : (object) $answer, 'unlinked' => $unlinked, 'again' => $again], JSON_THROW_ON_ERROR));
         fclose($pipes[0]);
         $out = (string) stream_get_contents($pipes[1]);
         $err = (string) stream_get_contents($pipes[2]);

@@ -74,6 +74,9 @@ let committedUrl = currentUrl();
 /** Rising token: a response for anything but the latest navigation is dropped. */
 let navigationToken = 0;
 
+/** The scripts this client added to the tab, by address: whether each one ran. Its tag is there before that is known. */
+const addedScripts = new Map();
+
 function currentUrl() {
     return window.location.pathname + window.location.search;
 }
@@ -278,7 +281,8 @@ function ensureAssets(assets) {
     const pending = [];
 
     // A module that does not link, for a name its import does not export or a specifier this tab's
-    // import map does not have, fires `load` like any other. Only the window hears that it never ran.
+    // import map does not have, fires `load` like any other. Only the window hears that it never ran,
+    // and it hears that first.
     let ran = true;
     const hear = () => { ran = false; };
     window.addEventListener('error', hear);
@@ -296,9 +300,12 @@ function ensureAssets(assets) {
         const src = typeof asset === 'string' ? asset : asset.src;
         const type = typeof asset === 'string' ? '' : (asset.type || '');
         const attrs = (asset && asset.attrs) || {};
-        if (!src || document.querySelector('script[src="' + cssEscape(src) + '"]')) return;
+        if (!src) return;
+        // An earlier move asked for it, and may still wait for it (a link clicked twice): one answer for both.
+        if (addedScripts.has(src)) { pending.push(addedScripts.get(src)); return; }
+        if (document.querySelector('script[src="' + cssEscape(src) + '"]')) return;
 
-        pending.push(new Promise((resolve) => {
+        const answer = new Promise((resolve) => {
             const script = document.createElement('script');
             script.src = src;
             if (type !== '') script.setAttribute('type', type);
@@ -314,7 +321,7 @@ function ensureAssets(assets) {
             const nonce = documentNonce();
             if (nonce !== '') script.setAttribute('nonce', nonce);
 
-            script.addEventListener('load', () => resolve(true), { once: true });
+            script.addEventListener('load', () => resolve(ran), { once: true });
             script.addEventListener('error', () => resolve(false), { once: true });
             document.body.appendChild(script);
             if (script.noModule) resolve(true);
@@ -322,7 +329,9 @@ function ensureAssets(assets) {
             // arrived is a page whose behaviour is missing, and committing it
             // anyway announces a navigation nothing will bind to.
             setTimeout(() => resolve(false), ASSET_TIMEOUT_MS);
-        }));
+        });
+        addedScripts.set(src, answer);
+        pending.push(answer);
     });
 
     (assets.css || [])
@@ -341,12 +350,12 @@ function ensureAssets(assets) {
             setTimeout(() => resolve(true), ASSET_TIMEOUT_MS);
         })));
 
-    // false ONLY for a script that errored. A stylesheet that will not load
+    // false ONLY for a script that did not run. A stylesheet that will not load
     // costs the page its looks; a script that will not load costs it its
     // behaviour, and a swap is the wrong way to deliver that.
     return Promise.all(pending).then((results) => {
         window.removeEventListener('error', hear);
-        return ran && results.every(Boolean);
+        return results.every(Boolean);
     });
 }
 

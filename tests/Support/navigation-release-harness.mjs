@@ -1,12 +1,14 @@
-// Runs the SHIPPED navigation.js for NavigationReleaseTest: one move from /a to /b in an open tab.
+// Runs the SHIPPED navigation.js for NavigationReleaseTest: a move from /a to /b in an open tab.
 // stdin: {script: its path, here: the addresses the tab has loaded, answer: the assets the server names for /b,
-//         unlinked: the scripts of it that cannot run on what the tab has}.
+//         unlinked: the scripts of it that cannot run on what the tab has,
+//         again: whether the link is clicked once more while the first of its files is on the way}.
 // stdout: {said: what the tab calls itself, loaded: what it added, shown: whether it put the page in,
 //          left: what it handed to the browser, listening: how many listeners it left on the window}.
 import { readFileSync } from 'node:fs';
 
 const scenario = JSON.parse(readFileSync(0, 'utf8'));
 const seen = { said: null, loaded: [], shown: false, left: [] };
+let second = null;
 
 const tag = (address) => ({ getAttribute: (name) => (name === (address.includes('.css') ? 'href' : 'src') ? address : null) });
 const region = { getAttribute: () => null, hasAttribute: () => true, focus() {}, querySelectorAll: () => [], replaceWith() { seen.shown = true; } };
@@ -19,7 +21,8 @@ const added = () => {
 const windowHears = new Set();
 const append = (file) => {
     seen.loaded.push(file.src || file.href);
-    queueMicrotask(() => {
+    if (scenario.again && second === null) second = window.SemitexaNavigation.navigate('/b');
+    setTimeout(() => {
         if (scenario.unlinked.includes(file.src)) windowHears.forEach((listener) => listener({}));
         file.heard.load();
     });
@@ -36,8 +39,8 @@ globalThis.document = {
     baseURI: 'https://site.test/a', readyState: 'complete', title: 'A',
     body: { appendChild: append, hasAttribute: () => false }, head: { appendChild: append },
     addEventListener() {}, dispatchEvent() {}, getElementById: () => live,
-    querySelector: (selector) => (selector.startsWith('[data-shell-region') ? region : scenario.here.map(tag).find((file) => selector.endsWith(`="${file.getAttribute('src') || file.getAttribute('href')}"]`)) || null),
-    querySelectorAll: (selector) => scenario.here.filter((address) => selector.split(', ').includes(address.includes('.css') ? 'link[rel="stylesheet"][href]' : 'script[src]')).map(tag),
+    querySelector: (selector) => (selector.startsWith('[data-shell-region') ? region : [...scenario.here, ...seen.loaded].map(tag).find((file) => selector.endsWith(`="${file.getAttribute('src') || file.getAttribute('href')}"]`)) || null),
+    querySelectorAll: (selector) => [...scenario.here, ...seen.loaded].filter((address) => selector.split(', ').includes(address.includes('.css') ? 'link[rel="stylesheet"][href]' : 'script[src]')).map(tag),
     createElement: (name) => (name === 'template' ? { content: { firstElementChild: region, querySelectorAll: () => [] } } : added()),
 };
 globalThis.fetch = (url, options) => {
@@ -51,4 +54,5 @@ globalThis.fetch = (url, options) => {
 
 await import('data:text/javascript;base64,' + readFileSync(scenario.script).toString('base64'));
 await window.SemitexaNavigation.navigate('/b');
+await second;
 process.stdout.write(JSON.stringify({ ...seen, listening: windowHears.size }), () => process.exit(0));
