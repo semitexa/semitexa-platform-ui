@@ -19,16 +19,18 @@ const root = {
     addEventListener() {},
     getAttribute: (name) => attrs[name] ?? null,
     querySelector: () => null,
+    closest: () => null,
 };
 const core = {
     esc: String,
     fetchJson: () => Promise.resolve({ ok: true }),
     openFeedChannel: (opts) => { feed = opts; return { mode: () => 'shared', view() {}, close() {} }; },
     mount: (_selector, def) => { mounted = def; },
+    wordsOf: () => (_key, english) => english,
 };
 const strip = (path) => readFileSync(path, 'utf8').replace(/^import\s[^;]+;\s*$/gm, '').replace(/^export\s+(?=function|const|var|let)/gm, '').replace(/^export\s[^\n]*$/gm, '');
-new Function('esc', 'fetchJson', 'openFeedChannel', 'mount', 'window', 'document', 'fetch', strip(scenario.dates) + '\n' + strip(scenario.runtime))(
-    core.esc, core.fetchJson, core.openFeedChannel, core.mount, {}, {},
+new Function('esc', 'fetchJson', 'openFeedChannel', 'mount', 'wordsOf', 'window', 'document', 'fetch', strip(scenario.dates) + '\n' + strip(scenario.runtime))(
+    core.esc, core.fetchJson, core.openFeedChannel, core.mount, core.wordsOf, {}, {},
     () => new Promise((resolve, reject) => gets.push({ resolve, reject })),
 );
 mounted.connect(root);

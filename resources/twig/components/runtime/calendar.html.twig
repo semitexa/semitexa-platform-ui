@@ -14,11 +14,20 @@
  #   feed      (optional string — the feed's route name, default 'platform-ui.calendar.events')
  #   view      (optional 'month'|'agenda', default 'month')
  #   userId    (optional string — scope; omit for the shared/global calendar)
+ #
+ # Its words are `platform-ui.calendar.*` in the language of the page; the names of days and months
+ # are the browser's, for the nearest `lang`.
  #}
 {%- set _cal_endpoint = endpoint|default('/platform/calendar/events') -%}
 {%- set _cal_feed     = feed|default('platform-ui.calendar.events') -%}
 {%- set _cal_view     = view|default('month') -%}
 {%- set _cal_user     = userId|default('') -%}
+{# A word with no translation is left out, and the runtime says it in English. #}
+{%- set _cal_words = {} -%}
+{%- for _word in ['previous_month', 'today', 'next_month', 'new_event', 'more', 'empty', 'all_day', 'new_on_day', 'edit_event', 'title', 'start', 'end', 'location', 'notes', 'colour', 'blue', 'green', 'amber', 'red', 'violet', 'slate', 'delete', 'cancel', 'save'] -%}
+    {%- set _said = trans('platform-ui.calendar.' ~ _word) -%}
+    {%- if _said != 'platform-ui.calendar.' ~ _word -%}{%- set _cal_words = _cal_words|merge({(_word): _said}) -%}{%- endif -%}
+{%- endfor -%}
 {# Required here rather than globally: the runtime and its stylesheet are only
    meaningful where this markup is. calendar-dates comes along as a declared
    dependency.
@@ -37,6 +46,7 @@
     data-ui-calendar-save="{{ _cal_endpoint }}/save"
     data-ui-calendar-delete="{{ _cal_endpoint }}/delete"
     data-ui-calendar-view="{{ _cal_view }}"
+    data-ui-calendar-words="{{ _cal_words|json_encode }}"
     {% if _cal_user is not empty %}data-ui-calendar-user="{{ _cal_user }}"{% endif %}
     class="uical"
 >

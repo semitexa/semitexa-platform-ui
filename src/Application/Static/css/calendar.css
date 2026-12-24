@@ -11,14 +11,14 @@
   flex-direction: column;
 }
 .uical__head {
-  display: flex; align-items: center; gap: 12px;
+  display: flex; flex-wrap: wrap; align-items: center; gap: 12px;
   padding: 12px 16px; border-bottom: 1px solid var(--uical-line);
 }
 .uical__nav { display: flex; gap: 6px; }
 .uical__title { font-weight: 600; font-size: 16px; }
 .uical__head .uical__btn--go { margin-left: auto; }
 .uical__btn {
-  font: inherit; font-size: 13px; cursor: pointer;
+  font: inherit; font-size: 13px; cursor: pointer; white-space: nowrap;
   padding: 7px 12px; border-radius: var(--ui-radius-md, 9px);
   border: 1px solid var(--uical-line);
   background: var(--ui-surface-raised, #f8fafc);
@@ -129,4 +129,8 @@
 @media (max-width: 720px) {
   .uical__body { flex-direction: column; min-height: 0; }
   .uical__agenda { flex-basis: auto; border-left: none; border-top: 1px solid var(--uical-line); }
+  /* Three buttons with longer words than English has share the width, on two rows if they must. */
+  .uical__editor-actions { flex-wrap: wrap; }
+  .uical__editor-actions .uical__btn { flex: 1 1 auto; }
+  .uical__editor-actions span { display: none; }
 }

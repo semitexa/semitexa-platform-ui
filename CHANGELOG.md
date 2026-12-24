@@ -5,6 +5,16 @@ Changes to `semitexa/platform-ui` that a consuming application can notice. Secti
 next release tag. This file is machine-read by `update:changelog` and the OS
 "What's new" surface — keep entries short and operator-facing.
 
+## Unreleased
+
+### Changed
+- `platform.calendar` and `platform.date-field` speak the language of the page: their words come
+  from `platform-ui.calendar.*` and `platform-ui.date_field.*` (English and Ukrainian are shipped),
+  the names of days and months from the browser, in the language of the nearest `lang`.
+
+### Fixed
+- On a phone the calendar's buttons stay on one line; what does not fit goes to the next row.
+
 ## 2026.12.24.0813 — 2026-12-24
 
 ### Changed
