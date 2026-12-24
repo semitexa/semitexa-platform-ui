@@ -113,9 +113,25 @@ function documentNonce() {
     return (script && script.nonce) || '';
 }
 
+function scriptType(el) {
+    return (el.getAttribute('type') || '').toLowerCase().trim();
+}
+
 function isExecutableScript(el) {
-    const type = (el.getAttribute('type') || '').toLowerCase().trim();
-    return EXECUTABLE_TYPES.indexOf(type) !== -1;
+    return EXECUTABLE_TYPES.indexOf(scriptType(el)) !== -1;
+}
+
+/**
+ * Whether an external script that has loaded also ran.
+ *
+ * A module fires `load` when it does not link too: for a name its import does not export, for a
+ * specifier this tab's import map does not have. import() of its address is answered with the
+ * outcome of that very module, and loads or runs nothing again.
+ */
+function ran(script) {
+    return scriptType(script) === 'module'
+        ? import(script.src).then(() => true, () => false)
+        : Promise.resolve(true);
 }
 
 /** Parse a region's HTML and neutralise every script it carries. */
@@ -152,7 +168,7 @@ function prepareRegion(html) {
  * `semitexa:navigation:committed` — before the file it needs had arrived, so
  * the page looked committed and behaved as though nothing had loaded.
  *
- * Resolves false when an external script fails, which the caller turns into a
+ * Resolves false when an external script does not run, which the caller turns into a
  * real navigation: a region whose code cannot load is not a region this client
  * can deliver.
  */
@@ -182,7 +198,7 @@ function activateScripts(root) {
         }
 
         return new Promise((resolve) => {
-            script.addEventListener('load', () => resolve(ok), { once: true });
+            script.addEventListener('load', () => ran(script).then((it) => resolve(ok && it)), { once: true });
             script.addEventListener('error', () => resolve(false), { once: true });
             inert.replaceWith(script);
             setTimeout(() => resolve(false), ASSET_TIMEOUT_MS);
@@ -280,13 +296,6 @@ function ensureAssets(assets) {
 
     const pending = [];
 
-    // A module that does not link, for a name its import does not export or a specifier this tab's
-    // import map does not have, fires `load` like any other. Only the window hears that it never ran,
-    // and it hears that first.
-    let ran = true;
-    const hear = () => { ran = false; };
-    window.addEventListener('error', hear);
-
     // The server says what each script IS. A module added as a classic script
     // is a syntax error the first time it imports anything, and a classic
     // script added as a module changes its scope and its timing — and the URL
@@ -321,7 +330,7 @@ function ensureAssets(assets) {
             const nonce = documentNonce();
             if (nonce !== '') script.setAttribute('nonce', nonce);
 
-            script.addEventListener('load', () => resolve(ran), { once: true });
+            script.addEventListener('load', () => ran(script).then(resolve), { once: true });
             script.addEventListener('error', () => resolve(false), { once: true });
             document.body.appendChild(script);
             if (script.noModule) resolve(true);
@@ -353,10 +362,7 @@ function ensureAssets(assets) {
     // false ONLY for a script that did not run. A stylesheet that will not load
     // costs the page its looks; a script that will not load costs it its
     // behaviour, and a swap is the wrong way to deliver that.
-    return Promise.all(pending).then((results) => {
-        window.removeEventListener('error', hear);
-        return results.every(Boolean);
-    });
+    return Promise.all(pending).then((results) => results.every(Boolean));
 }
 
 /**

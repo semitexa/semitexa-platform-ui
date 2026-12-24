@@ -81,17 +81,48 @@ final class NavigationReleaseTest extends TestCase
         self::assertSame(['said' => '2', 'loaded' => [$grid], 'shown' => false, 'left' => ['/b'], 'listening' => 0], $this->move($answer, [$grid], again: true));
     }
 
+    /** A timer of the page the visitor is leaving throws while the new page's file is on its way. */
+    #[Test]
+    public function an_error_of_something_else_in_the_tab_says_nothing_of_the_pages_scripts(): void
+    {
+        $grid = '/assets/ui/js/grid.js?v=7';
+
+        self::assertSame(['said' => '2', 'loaded' => [$grid], 'shown' => true, 'left' => [], 'listening' => 0], $this->move(['js' => [['src' => $grid, 'type' => 'module']]], noise: true));
+    }
+
+    #[Test]
+    public function a_script_that_never_finishes_does_not_hold_the_visitor(): void
+    {
+        $grid = '/assets/ui/js/grid.js?v=7';
+
+        self::assertSame(['said' => '2', 'loaded' => [$grid], 'shown' => false, 'left' => ['/b'], 'listening' => 0], $this->move(['js' => [['src' => $grid, 'type' => 'module']]], waiting: [$grid]));
+        self::assertSame(['said' => '2', 'loaded' => [$grid], 'shown' => true, 'left' => ['/b'], 'listening' => 0], $this->move(null, waiting: [$grid], carried: [$grid]));
+    }
+
+    /** They run where the region puts them, after it is in: a page one of them cannot run on is loaded again whole. */
+    #[Test]
+    public function the_scripts_a_region_carries_are_asked_about_too(): void
+    {
+        $scripts = ['/assets/ui/js/chart.js?v=1', '/assets/ui/js/table.js?v=1'];
+
+        self::assertSame(['said' => '2', 'loaded' => $scripts, 'shown' => true, 'left' => [], 'listening' => 0], $this->move(null, carried: $scripts));
+        self::assertSame(['said' => '2', 'loaded' => $scripts, 'shown' => true, 'left' => ['/b'], 'listening' => 0], $this->move(null, [$scripts[0]], carried: $scripts));
+    }
+
     /**
      * @param array{js?: list<mixed>, css?: list<mixed>}|null $answer
-     * @param list<string> $unlinked the scripts of the answer that cannot run in the tab
+     * @param list<string> $unlinked the modules that cannot run in the tab
      * @param bool $again the link is clicked once more while the first file is on its way
+     * @param bool $noise something else in the tab throws meanwhile
+     * @param list<string> $waiting the modules that wait at their top level and never go on
+     * @param list<string> $carried the modules inside the page's region
      * @return array<mixed>
      */
-    private function move(?array $answer, array $unlinked = [], bool $again = false): array
+    private function move(?array $answer, array $unlinked = [], bool $again = false, bool $noise = false, array $waiting = [], array $carried = []): array
     {
         $process = proc_open(['node', self::ROOT . '/tests/Support/navigation-release-harness.mjs'], [['pipe', 'r'], ['pipe', 'w'], ['pipe', 'w']], $pipes);
         self::assertIsResource($process);
-        fwrite($pipes[0], json_encode(['script' => realpath(self::ROOT . '/src/Application/Static/js/navigation.js'), 'here' => self::OPEN_TAB, 'answer' => $answer === null ? null : (object) $answer, 'unlinked' => $unlinked, 'again' => $again], JSON_THROW_ON_ERROR));
+        fwrite($pipes[0], json_encode(['script' => realpath(self::ROOT . '/src/Application/Static/js/navigation.js'), 'here' => self::OPEN_TAB, 'answer' => $answer === null ? null : (object) $answer, 'unlinked' => $unlinked, 'again' => $again, 'noise' => $noise, 'waiting' => $waiting, 'carried' => $carried], JSON_THROW_ON_ERROR));
         fclose($pipes[0]);
         $out = (string) stream_get_contents($pipes[1]);
         $err = (string) stream_get_contents($pipes[2]);
