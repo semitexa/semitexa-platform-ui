@@ -2358,6 +2358,7 @@ import { withCsrf, mount, envelope, hug } from 'platform-ui/core';
                 message: parsed,
                 url: url
             });
+            refusedSubscription(parsed);
         });
 
         source.addEventListener('close', function (ev) {
@@ -2950,8 +2951,10 @@ import { withCsrf, mount, envelope, hug } from 'platform-ui/core';
      *   onUnavailable(paused) = optional; there is no stream to listen on and
      *   the caller pulls. `paused` is false when the page's KISS stream failed
      *   before it ever connected and this subscription is dropped, true when
+     *   the server refused this feed (asked for again on a reconnect) or
      *   the page navigated to has no session and the subscription waits,
-     *   onResumed() = optional; a later page has a stream and the paused
+     *   onResumed() = optional; the first frame of a paused feed that was asked
+     *   for again, on this page or a later one: the
      *   subscription is live on it again.
      * Returns { degraded, subscriptionId, view(params), unsubscribe() }. When
      * `degraded` is true the page has no KISS session — the caller pulls.
@@ -3093,6 +3096,9 @@ import { withCsrf, mount, envelope, hug } from 'platform-ui/core';
                 if (s.session === null && KISS_RETRY[sessionId]) {
                     continue;
                 }
+                // Asked for, not live yet: the consumer keeps pulling until a frame says the server has it.
+                s.resuming = s.resuming === true || s.session === null;
+                s.refused = false;
                 s.session = sessionId;
                 postStreamControl('subscribe', s.feed, s.params, sessionId, id, s.patches === true);
             }
@@ -3126,15 +3132,13 @@ import { withCsrf, mount, envelope, hug } from 'platform-ui/core';
         ensureKissOpen(sessionId);
         stale.forEach(function (id) {
             var s = SSE_SUBSCRIPTIONS[id];
-            var wasPaused = s.session === null;
             delete SSE_SUBSCRIPTIONS[id];
             s.id = mintHexPrefixedId('sse_', 16);
+            s.resuming = s.resuming === true || s.session === null; // live with its first frame
+            s.refused = false;
             SSE_SUBSCRIPTIONS[s.id] = s;
             s.session = sessionId;
             postStreamControl('subscribe', s.feed, s.params, sessionId, s.id, s.patches === true);
-            if (wasPaused && typeof s.onResumed === 'function') {
-                try { s.onResumed(); } catch (cbErr) { reportCallbackError(cbErr); }
-            }
         });
     }
 
@@ -3146,10 +3150,46 @@ import { withCsrf, mount, envelope, hug } from 'platform-ui/core';
                 return;
             }
             s.session = null;
+            s.resuming = false; // a frame still on its way does not bring back the stream
             if (typeof s.onUnavailable === 'function') {
                 try { s.onUnavailable(true); } catch (cbErr) { reportCallbackError(cbErr); }
             }
         });
+    }
+
+    /** A feed's own error frame that refuses its subscribe; any other is an error of a feed that is live. */
+    function isRefusal(parsed) {
+        return (parsed._type === 'ui.collection.error' || parsed._type === 'ui.document.error')
+            && typeof parsed.error === 'string' && parsed.error.indexOf('subscribe_') === 0;
+    }
+
+    /**
+     * The server refused one feed's subscribe (`ui.error`, or the feed's own
+     * error type with a `subscribe_*` reason): it holds no
+     * subscription under that id, so no frame will come. That feed pauses and
+     * pulls; the others stay live. It is asked for again when the stream
+     * reconnects: the reason may be over by then (a database that was down, a
+     * page at its limit of live feeds).
+     */
+    function refusedSubscription(parsed) {
+        var sid = parsed.streaming_id;
+        if (typeof sid !== 'string' || !Object.prototype.hasOwnProperty.call(SSE_SUBSCRIPTIONS, sid)) {
+            return;
+        }
+        var s = SSE_SUBSCRIPTIONS[sid];
+        if (s.refused === true) {
+            return;
+        }
+        // Its session stays: a second subscribe may be on its way, and what the
+        // consumer says meanwhile (a new view, goodbye) must reach that one.
+        s.refused = true;
+        s.resuming = s.session !== null; // over a drain there is no live stream for the next rows
+        if (typeof console !== 'undefined' && console.warn) {
+            console.warn('[semitexa-ui] the server refused a live feed (' + String(parsed.error || 'no reason given') + '); it is asked for again when the stream reconnects: ' + s.feed);
+        }
+        if (typeof s.onUnavailable === 'function') {
+            try { s.onUnavailable(true); } catch (cbErr) { reportCallbackError(cbErr); }
+        }
     }
 
     /** Report a consumer's exception without unwinding the caller (the demux loop). */
@@ -3173,13 +3213,25 @@ import { withCsrf, mount, envelope, hug } from 'platform-ui/core';
         if (typeof sid !== 'string' || !SSE_SUBSCRIPTIONS[sid]) {
             return false;
         }
+        var s = SSE_SUBSCRIPTIONS[sid];
+        var refused = isRefusal(parsed);
+        if (s.resuming === true && !refused) {
+            s.resuming = false;
+            s.refused = false;
+            if (typeof s.onResumed === 'function') {
+                try { s.onResumed(); } catch (resumeErr) { reportCallbackError(resumeErr); }
+            }
+        }
         try {
-            SSE_SUBSCRIPTIONS[sid].onFrame(parsed);
+            s.onFrame(parsed);
         } catch (cbErr) {
             // A consumer callback must never break the demux loop, but its
             // failure must still be seen: swallowed, a grid that threw while
             // drawing rows sat in 'loading' with nothing in the console.
             reportCallbackError(cbErr);
+        }
+        if (refused) {
+            refusedSubscription(parsed);
         }
         return true;
     }

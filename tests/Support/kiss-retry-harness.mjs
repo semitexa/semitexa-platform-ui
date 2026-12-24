@@ -5,8 +5,11 @@
 // (live by default). A step is {subscribe: '<feed>'} (a feed subscribes
 // through window.SemitexaUi.sse), {refuse: true} (the newest open stream fails
 // before it connected, as a 429 does), {connect: true} (the newest open stream
-// connects), {elapse: ms} (the clock moves; timeouts due fire) or {swap: true}
-// (a shell navigation swapped the page in), {dispatched: true} (a UI event's
+// connects), {elapse: ms} (the clock moves; timeouts due fire) or {swap: true | '<session>'}
+// (a shell navigation swapped the page in, with a session of its own when named), {deny: '<feed>'} (the server answers
+// that feed's latest subscribe with `ui.error`, or with the step's `as`; '' names an
+// id nobody holds), {frame: '<feed>'} (its rows, or the step's `rows`, arrive), {view: '<feed>'}
+// and {leave: '<feed>'} (its consumer sends a view, or unsubscribes), {dispatched: true} (a UI event's
 // answer streamed a patch: a drain page opens its drain) or {close: true} (the
 // newest open stream gets the server's `close` frame).
 // stdout: the streams the page opened (url, closed), what each feed heard
@@ -93,6 +96,8 @@ new Function(
 )((opts) => opts, () => ({}), (x) => x, hug, fakeWindow, fakeDocument, FakeEvent, FakeEvent, FakeEventSource, fakeMath, fakeSetTimeout, fakeClearTimeout, undefined, () => Promise.resolve({ ok: true, status: 200, text: () => Promise.resolve('') }));
 
 const feeds = {};
+const handles = {};
+const rows = {};
 const newestOpen = () => [...streams].reverse().find((s) => !s.closed);
 const settle = () => new Promise((resolve) => setImmediate(resolve));
 
@@ -101,11 +106,16 @@ for (const step of scenario.steps) {
         const name = step.subscribe;
         feeds[name] = [];
         const handle = fakeWindow.SemitexaUi.sse.subscribe(
-            { feed: name }, {}, () => {},
+            { feed: name }, {}, (frame) => { if (frame._type === 'ui.collection.data') { (rows[name] ||= []).push(frame.data); } },
             (paused) => feeds[name].push(['unavailable', paused]),
             () => feeds[name].push(['resumed']),
         );
         feeds[name].push(['subscribed', handle.degraded]);
+        handles[name] = handle;
+    } else if (step.view) {
+        handles[step.view].view({ page: 2 });
+    } else if (step.leave) {
+        handles[step.leave].unsubscribe();
     } else if (step.refuse) {
         const s = newestOpen();
         if (!s) { throw new Error('no open stream to refuse'); }
@@ -120,7 +130,16 @@ for (const step of scenario.steps) {
     } else if (step.close) {
         const s = newestOpen();
         (s.listeners.close || []).forEach((fn) => fn({ data: '{}' }));
+    } else if (typeof step.deny === 'string') {
+        const asked = hugs.filter((h) => h.op === 'subscribe' && h.feed === step.deny).pop();
+        const data = JSON.stringify({ _type: step.as || 'ui.error', streaming_id: asked ? asked.id : 'sse_nobody', error: step.error || 'subscribe_limit' });
+        (newestOpen().listeners[step.as || 'ui.error'] || []).forEach((fn) => fn({ data }));
+    } else if (step.frame) {
+        const asked = hugs.filter((h) => h.op === 'subscribe' && h.feed === step.frame).pop();
+        const data = JSON.stringify({ _type: 'ui.collection.data', streaming_id: asked.id, data: step.rows || [] });
+        (newestOpen().listeners['ui.collection.data'] || []).forEach((fn) => fn({ data }));
     } else if (step.swap) {
+        if (typeof step.swap === 'string') { metas['semitexa-ui-sse-session'] = meta(step.swap); }
         fakeDocument.dispatchEvent(new FakeEvent('semitexa:navigation:swapped'));
     } else if (step.elapse) {
         const until = clock + step.elapse;
@@ -139,6 +158,7 @@ for (const step of scenario.steps) {
 process.stdout.write(JSON.stringify({
     streams: streams.map((s) => ({ kiss: s.url.includes('/__semitexa_kiss'), live: s.url.includes('mode=live'), deferred: s.url.includes('deferred_request_id='), closed: s.closed })),
     feeds,
+    rows,
     hugs,
     heard,
     pendingTimeouts: timeouts.map((t) => t.at - clock),

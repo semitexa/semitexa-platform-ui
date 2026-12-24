@@ -43,6 +43,7 @@ final class EventRuntimeKissRetryAfterRefusalTest extends TestCase
             ['refuse' => true],
             ['elapse' => 60000],
             ['connect' => true],
+            ['frame' => 'grid'],
         ]);
         self::assertCount(3, $seen['streams'], 'opened at once, after 30 s, after 60 more');
         self::assertSame(['kiss' => true, 'live' => true, 'deferred' => false, 'closed' => false], $seen['streams'][2]);
@@ -51,6 +52,93 @@ final class EventRuntimeKissRetryAfterRefusalTest extends TestCase
         self::assertNotSame($seen['hugs'][0]['id'], $seen['hugs'][1]['id'], 'under a new subscription id');
         self::assertSame([30000, 60000], array_column($this->unavailable($seen), 'retryInMs'));
         self::assertSame([], $seen['pendingTimeouts']);
+    }
+
+    /** One feed over the limit, or whose first run failed: it alone pulls, until its rows arrive after a reconnect. */
+    #[Test]
+    public function a_feed_the_server_refuses_pulls_and_is_asked_for_again_on_a_reconnect(): void
+    {
+        $seen = $this->pageSees([
+            ['subscribe' => 'grid'],
+            ['subscribe' => 'chart'],
+            ['connect' => true],
+            ['deny' => ''],
+            ['deny' => 'grid'],
+            ['deny' => 'grid'],
+            ['connect' => true],
+            ['deny' => 'grid', 'as' => 'ui.collection.error', 'error' => 'subscribe_failed'],
+            ['connect' => true],
+            ['connect' => true],
+        ]);
+        self::assertSame([
+            ['subscribed', false], ['unavailable', true], ['unavailable', true],
+        ], $seen['feeds']['grid'], 'one pull for each refusal; asked for again is not live yet');
+        self::assertSame([['subscribed', false]], $seen['feeds']['chart'], 'the other feed never stopped');
+        self::assertSame(['grid', 'chart', 'grid', 'chart', 'grid', 'chart', 'grid', 'chart'], array_column($seen['hugs'], 'feed'));
+
+        $seen = $this->pageSees([
+            ['subscribe' => 'grid'],
+            ['connect' => true],
+            ['deny' => 'grid'],
+            ['connect' => true],
+            ['frame' => 'grid'],
+            ['frame' => 'grid'],
+            ['deny' => 'grid', 'as' => 'ui.collection.error', 'error' => 'invalid_pagination'],
+        ]);
+        self::assertSame(
+            [['subscribed', false], ['unavailable', true], ['resumed']],
+            $seen['feeds']['grid'],
+            'live with its first rows, once; an error of a live feed does not pause it',
+        );
+    }
+
+    #[Test]
+    public function a_refused_feed_goes_live_after_a_navigation_or_a_subscribe_already_on_its_way(): void
+    {
+        $refusedAndAskedAgain = [['subscribe' => 'grid'], ['connect' => true], ['deny' => 'grid'], ['connect' => true]];
+        $live = [['subscribed', false], ['unavailable', true], ['resumed']];
+
+        $seen = $this->pageSees([...$refusedAndAskedAgain, ['swap' => 'sess_next'], ['elapse' => 1000]]);
+        self::assertSame([['subscribed', false], ['unavailable', true]], $seen['feeds']['grid'], 'moved to the next page: asked for, not live');
+        $seen = $this->pageSees([...$refusedAndAskedAgain, ['swap' => 'sess_next'], ['elapse' => 1000], ['frame' => 'grid'], ['frame' => 'grid']]);
+        self::assertSame($live, $seen['feeds']['grid'], 'live there with its first rows');
+
+        $seen = $this->pageSees([['subscribe' => 'grid'], ['connect' => true], ['connect' => true], ['deny' => 'grid'], ['frame' => 'grid'], ['frame' => 'grid']]);
+        self::assertSame($live, $seen['feeds']['grid'], 'the first subscribe was refused, the second taken');
+        self::assertCount(2, $seen['hugs']);
+
+        $seen = $this->pageSees([['subscribe' => 'grid'], ['connect' => true], ['connect' => true], ['deny' => 'grid'], ['view' => 'grid'], ['leave' => 'grid']]);
+        self::assertSame(['subscribe', 'subscribe', 'view', 'unsubscribe'], array_column($seen['hugs'], 'op'), 'the one the server took hears of a new view and of the end');
+        self::assertCount(1, array_unique(array_column($seen['hugs'], 'id')));
+
+        $seen = $this->pageSees([
+            ['subscribe' => 'grid'], ['connect' => true], ['connect' => true], ['deny' => 'grid'], ['view' => 'grid'],
+            ['frame' => 'grid', 'rows' => ['page 1']], ['frame' => 'grid', 'rows' => ['page 2']],
+        ]);
+        self::assertSame($live, $seen['feeds']['grid']);
+        self::assertSame([['page 1'], ['page 2']], $seen['rows']['grid'], 'the answer to the view it sent comes last, and stays');
+    }
+
+    /** Its live stream is refused: the rows a drain brings do not make it live, there is nothing to hear the next ones on. */
+    #[Test]
+    public function rows_over_a_drain_do_not_resume_a_feed_whose_live_stream_was_refused(): void
+    {
+        $drained = [
+            ['subscribe' => 'grid'],
+            ['connect' => true],
+            ['deny' => 'grid'],
+            ['swap' => 'sess_next'],
+            ['elapse' => 1],
+            ['refuse' => true],
+            ['dispatched' => true],
+            ['connect' => true],
+        ];
+        $seen = $this->pageSees([...$drained, ['frame' => 'grid']], null, 'drain');
+        self::assertSame([true, true, false], array_column($seen['streams'], 'live'), 'live, live on the next page and refused, then the drain');
+        self::assertSame([['subscribed', false], ['unavailable', true], ['unavailable', true]], $seen['feeds']['grid']);
+
+        $seen = $this->pageSees([...$drained, ['deny' => 'grid'], ['frame' => 'grid']], null, 'drain');
+        self::assertSame([['subscribed', false], ['unavailable', true], ['unavailable', true], ['unavailable', true]], $seen['feeds']['grid'], 'refused over the drain too, then rows');
     }
 
     #[Test]
@@ -78,6 +166,7 @@ final class EventRuntimeKissRetryAfterRefusalTest extends TestCase
             ['refuse' => true],
             ['subscribe' => 'chart'],
             ['connect' => true],
+            ['frame' => 'grid'],
             ['elapse' => 400000],
         ], 'req-abc');
         self::assertCount(2, $seen['streams']);
@@ -104,6 +193,7 @@ final class EventRuntimeKissRetryAfterRefusalTest extends TestCase
             ['connect' => true],
             ['elapse' => 30000],
             ['connect' => true],
+            ['frame' => 'grid'],
         ], null, 'drain');
         self::assertSame([true, false, false, true], array_column($seen['streams'], 'live'), 'live refused, the drain twice, then the live retry');
         self::assertSame([['subscribed', false], ['unavailable', true], ['resumed']], $seen['feeds']['grid']);
@@ -123,6 +213,7 @@ final class EventRuntimeKissRetryAfterRefusalTest extends TestCase
             ['refuse' => true],
             ['elapse' => 30000],
             ['connect' => true],
+            ['frame' => 'grid'],
         ], null, 'drain');
         self::assertSame([true, false, true], array_column($seen['streams'], 'live'), 'live refused, the drain refused, then the live retry');
         self::assertSame([['subscribed', false], ['unavailable', true], ['resumed']], $seen['feeds']['grid']);
@@ -170,7 +261,7 @@ final class EventRuntimeKissRetryAfterRefusalTest extends TestCase
 
     /**
      * @param list<array<string, mixed>> $steps
-     * @return array{streams: list<array{kiss: bool, live: bool, deferred: bool, closed: bool}>, feeds: array<string, list<list<mixed>>>, hugs: list<array{op: string, feed: string, id: string}>, heard: list<array{type: string, retrying: ?bool, attempts: ?int, retryInMs: ?int}>, pendingTimeouts: list<int>}
+     * @return array{streams: list<array{kiss: bool, live: bool, deferred: bool, closed: bool}>, feeds: array<string, list<list<mixed>>>, rows: array<string, list<list<string>>>, hugs: list<array{op: string, feed: string, id: string}>, heard: list<array{type: string, retrying: ?bool, attempts: ?int, retryInMs: ?int}>, pendingTimeouts: list<int>}
      */
     private function pageSees(array $steps, ?string $deferredRequestId = null, string $mode = 'live'): array
     {
@@ -196,7 +287,7 @@ final class EventRuntimeKissRetryAfterRefusalTest extends TestCase
             $seen['heard'][$i] += ['retrying' => null, 'attempts' => null, 'retryInMs' => null];
         }
 
-        /** @var array{streams: list<array{kiss: bool, live: bool, deferred: bool, closed: bool}>, feeds: array<string, list<list<mixed>>>, hugs: list<array{op: string, feed: string, id: string}>, heard: list<array{type: string, retrying: ?bool, attempts: ?int, retryInMs: ?int}>, pendingTimeouts: list<int>} $seen */
+        /** @var array{streams: list<array{kiss: bool, live: bool, deferred: bool, closed: bool}>, feeds: array<string, list<list<mixed>>>, rows: array<string, list<list<string>>>, hugs: list<array{op: string, feed: string, id: string}>, heard: list<array{type: string, retrying: ?bool, attempts: ?int, retryInMs: ?int}>, pendingTimeouts: list<int>} $seen */
         return $seen;
     }
 }

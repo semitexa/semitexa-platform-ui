@@ -42,6 +42,8 @@ import {
       selected: startOfDay(new Date()),
       events: [],
       channel: null,
+      asked: 0, // pulls so far, and the newest whose events, or newer live ones, are shown
+      shown: 0,
       editing: null, // null | { id?, ... } while the editor is open
     };
 
@@ -86,12 +88,14 @@ import {
     // The no-stream path: one plain JSON pull of the same window.
     function pullOnce() {
       if (S.released) { return; }
-      fetch(endpoint + '?' + rangeQuery(), {
+      var asked = ++S.asked;
+      var range = rangeQuery();
+      fetch(endpoint + '?' + range, {
         headers: { 'Accept': 'application/json' },
         credentials: 'same-origin'
       })
-        .then(function (r) { return r.json(); })
-        .then(function (envelope) { if (!S.released) { applyEnvelope(envelope); } })
+        .then(function (r) { if (!r.ok) { throw new Error('HTTP ' + r.status); } return r.json(); })
+        .then(function (envelope) { if (!S.released && asked > S.shown && range === rangeQuery()) { S.shown = asked; applyEnvelope(envelope); } })
         .catch(function () { /* leave the last render standing */ });
     }
 
@@ -124,7 +128,7 @@ import {
         params: rangeParamsObject,
         dataEvent: 'ui.collection.data',
         errorEvent: 'ui.collection.error',
-        onData: applyEnvelope,
+        onData: function (envelope) { S.shown = S.asked; applyEnvelope(envelope); },
         onError: function () { /* leave the last render standing */ },
         onPull: pullOnce
       });
