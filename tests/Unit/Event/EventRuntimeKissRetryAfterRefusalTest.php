@@ -92,6 +92,20 @@ final class EventRuntimeKissRetryAfterRefusalTest extends TestCase
     }
 
     #[Test]
+    public function a_refused_feed_goes_live_after_a_navigation_or_a_subscribe_already_on_its_way(): void
+    {
+        $refusedAndAskedAgain = [['subscribe' => 'grid'], ['connect' => true], ['deny' => 'grid'], ['connect' => true]];
+        $live = [['subscribed', false], ['unavailable', true], ['resumed']];
+
+        $seen = $this->pageSees([...$refusedAndAskedAgain, ['swap' => 'sess_next'], ['elapse' => 1000]]);
+        self::assertSame($live, $seen['feeds']['grid'], 'moved to the next page before its first rows came');
+
+        $seen = $this->pageSees([['subscribe' => 'grid'], ['connect' => true], ['connect' => true], ['deny' => 'grid'], ['frame' => 'grid'], ['frame' => 'grid']]);
+        self::assertSame($live, $seen['feeds']['grid'], 'the first subscribe was refused, the second taken');
+        self::assertCount(2, $seen['hugs']);
+    }
+
+    #[Test]
     public function a_retry_opens_the_plain_live_stream_not_the_expired_deferred_one(): void
     {
         // The page's first stream carries its deferred request id, which the

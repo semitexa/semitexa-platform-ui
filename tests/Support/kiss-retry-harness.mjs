@@ -5,8 +5,8 @@
 // (live by default). A step is {subscribe: '<feed>'} (a feed subscribes
 // through window.SemitexaUi.sse), {refuse: true} (the newest open stream fails
 // before it connected, as a 429 does), {connect: true} (the newest open stream
-// connects), {elapse: ms} (the clock moves; timeouts due fire) or {swap: true}
-// (a shell navigation swapped the page in), {deny: '<feed>'} (the server answers
+// connects), {elapse: ms} (the clock moves; timeouts due fire) or {swap: true | '<session>'}
+// (a shell navigation swapped the page in, with a session of its own when named), {deny: '<feed>'} (the server answers
 // that feed's latest subscribe with `ui.error`, or with the step's `as`; '' names an
 // id nobody holds), {frame: '<feed>'} (its rows arrive), {dispatched: true} (a UI event's
 // answer streamed a patch: a drain page opens its drain) or {close: true} (the
@@ -131,6 +131,7 @@ for (const step of scenario.steps) {
         const data = JSON.stringify({ _type: 'ui.collection.data', streaming_id: asked.id, data: [] });
         (newestOpen().listeners['ui.collection.data'] || []).forEach((fn) => fn({ data }));
     } else if (step.swap) {
+        if (typeof step.swap === 'string') { metas['semitexa-ui-sse-session'] = meta(step.swap); }
         fakeDocument.dispatchEvent(new FakeEvent('semitexa:navigation:swapped'));
     } else if (step.elapse) {
         const until = clock + step.elapse;

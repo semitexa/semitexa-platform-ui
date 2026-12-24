@@ -3130,7 +3130,7 @@ import { withCsrf, mount, envelope, hug } from 'platform-ui/core';
         ensureKissOpen(sessionId);
         stale.forEach(function (id) {
             var s = SSE_SUBSCRIPTIONS[id];
-            var wasPaused = s.session === null;
+            var wasPaused = s.session === null || s.resuming === true;
             delete SSE_SUBSCRIPTIONS[id];
             s.id = mintHexPrefixedId('sse_', 16);
             s.resuming = false;
@@ -3180,6 +3180,7 @@ import { withCsrf, mount, envelope, hug } from 'platform-ui/core';
         if (s.session === null) {
             return;
         }
+        s.refusedOn = s.session;
         s.session = null;
         s.resuming = false;
         if (typeof console !== 'undefined' && console.warn) {
@@ -3213,6 +3214,11 @@ import { withCsrf, mount, envelope, hug } from 'platform-ui/core';
         }
         var s = SSE_SUBSCRIPTIONS[sid];
         var refused = isRefusal(parsed);
+        // Refused, and yet its rows are here: a second subscribe was on its way and the server took it.
+        if (!refused && s.session === null && s.refusedOn && s.refusedOn === readPageSseSessionId()) {
+            s.session = s.refusedOn;
+            s.resuming = true;
+        }
         if (s.resuming === true && !refused) {
             s.resuming = false;
             if (typeof s.onResumed === 'function') {
