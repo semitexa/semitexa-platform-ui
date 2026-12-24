@@ -3150,6 +3150,7 @@ import { withCsrf, mount, envelope, hug } from 'platform-ui/core';
                 return;
             }
             s.session = null;
+            s.resuming = false; // a frame still on its way does not bring back the stream
             if (typeof s.onUnavailable === 'function') {
                 try { s.onUnavailable(true); } catch (cbErr) { reportCallbackError(cbErr); }
             }

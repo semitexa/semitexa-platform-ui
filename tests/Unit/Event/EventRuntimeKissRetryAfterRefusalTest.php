@@ -112,6 +112,25 @@ final class EventRuntimeKissRetryAfterRefusalTest extends TestCase
         self::assertCount(1, array_unique(array_column($seen['hugs'], 'id')));
     }
 
+    /** Its live stream is refused: the rows a drain brings do not make it live, there is nothing to hear the next ones on. */
+    #[Test]
+    public function rows_over_a_drain_do_not_resume_a_feed_whose_live_stream_was_refused(): void
+    {
+        $seen = $this->pageSees([
+            ['subscribe' => 'grid'],
+            ['connect' => true],
+            ['deny' => 'grid'],
+            ['swap' => 'sess_next'],
+            ['elapse' => 1],
+            ['refuse' => true],
+            ['dispatched' => true],
+            ['connect' => true],
+            ['frame' => 'grid'],
+        ], null, 'drain');
+        self::assertSame([true, true, false], array_column($seen['streams'], 'live'), 'live, live on the next page and refused, then the drain');
+        self::assertSame([['subscribed', false], ['unavailable', true], ['unavailable', true]], $seen['feeds']['grid']);
+    }
+
     #[Test]
     public function a_retry_opens_the_plain_live_stream_not_the_expired_deferred_one(): void
     {
