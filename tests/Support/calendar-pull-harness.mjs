@@ -1,7 +1,7 @@
 // Runs the SHIPPED calendar-runtime.js on one calendar, for CalendarPullOrderTest.
 // stdin: {runtime, dates, steps}. A step is {pull: true} (the feed pauses, so the calendar
 // reads its events with a GET), {answer: '<title>'} (the oldest GET in flight answers
-// with one event of that title today), {fail: true} (that GET never arrives) or {live: '<title>'} (a live frame brings one).
+// with one event of that title today), {fail: true} (the newest GET never arrives), {error: 500} (the newest GET answers that) or {live: '<title>'} (a live frame brings one).
 // stdout: which of the titles the calendar shows after each step.
 import { readFileSync } from 'node:fs';
 
@@ -39,9 +39,11 @@ for (const step of scenario.steps) {
     if (step.pull) {
         feed.onPull(true);
     } else if (step.answer) {
-        gets.shift().resolve({ json: () => Promise.resolve(event(step.answer)) });
+        gets.shift().resolve({ ok: true, status: 200, json: () => Promise.resolve(event(step.answer)) });
     } else if (step.fail) {
         gets.pop().reject(new Error('offline'));
+    } else if (step.error) {
+        gets.pop().resolve({ ok: false, status: step.error, json: () => Promise.resolve({ error: 'broken' }) });
     } else {
         feed.onData(event(step.live));
     }

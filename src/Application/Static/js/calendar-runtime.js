@@ -94,7 +94,7 @@ import {
         headers: { 'Accept': 'application/json' },
         credentials: 'same-origin'
       })
-        .then(function (r) { return r.json(); })
+        .then(function (r) { if (!r.ok) { throw new Error('HTTP ' + r.status); } return r.json(); })
         .then(function (envelope) { if (!S.released && asked > S.shown && range === rangeQuery()) { S.shown = asked; applyEnvelope(envelope); } })
         .catch(function () { /* leave the last render standing */ });
     }

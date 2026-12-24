@@ -33,10 +33,15 @@ final class CalendarPullOrderTest extends TestCase
             $this->shows([['pull' => true], ['pull' => true], ['fail' => true], ['answer' => 'Only']]),
             'the newer pull failed: the older one is all there is',
         );
+        self::assertSame(
+            [[], [], [], ['Only']],
+            $this->shows([['pull' => true], ['pull' => true], ['error' => 500], ['answer' => 'Only']]),
+            'an error page is not a month without events',
+        );
     }
 
     /**
-     * @param list<array<string, string|true>> $steps
+     * @param list<array<string, string|int|true>> $steps
      */
     private function shows(array $steps): mixed
     {

@@ -123,7 +123,7 @@ final class EventRuntimeKissRetryAfterRefusalTest extends TestCase
     #[Test]
     public function rows_over_a_drain_do_not_resume_a_feed_whose_live_stream_was_refused(): void
     {
-        $seen = $this->pageSees([
+        $drained = [
             ['subscribe' => 'grid'],
             ['connect' => true],
             ['deny' => 'grid'],
@@ -132,10 +132,13 @@ final class EventRuntimeKissRetryAfterRefusalTest extends TestCase
             ['refuse' => true],
             ['dispatched' => true],
             ['connect' => true],
-            ['frame' => 'grid'],
-        ], null, 'drain');
+        ];
+        $seen = $this->pageSees([...$drained, ['frame' => 'grid']], null, 'drain');
         self::assertSame([true, true, false], array_column($seen['streams'], 'live'), 'live, live on the next page and refused, then the drain');
         self::assertSame([['subscribed', false], ['unavailable', true], ['unavailable', true]], $seen['feeds']['grid']);
+
+        $seen = $this->pageSees([...$drained, ['deny' => 'grid'], ['frame' => 'grid']], null, 'drain');
+        self::assertSame([['subscribed', false], ['unavailable', true], ['unavailable', true], ['unavailable', true]], $seen['feeds']['grid'], 'refused over the drain too, then rows');
     }
 
     #[Test]

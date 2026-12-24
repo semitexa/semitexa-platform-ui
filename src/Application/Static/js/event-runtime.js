@@ -3183,7 +3183,7 @@ import { withCsrf, mount, envelope, hug } from 'platform-ui/core';
         // Its session stays: a second subscribe may be on its way, and what the
         // consumer says meanwhile (a new view, goodbye) must reach that one.
         s.refused = true;
-        s.resuming = true;
+        s.resuming = s.session !== null; // over a drain there is no live stream for the next rows
         if (typeof console !== 'undefined' && console.warn) {
             console.warn('[semitexa-ui] the server refused a live feed (' + String(parsed.error || 'no reason given') + '); it is asked for again when the stream reconnects: ' + s.feed);
         }
