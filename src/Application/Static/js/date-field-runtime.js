@@ -7,7 +7,7 @@
 // ES module: every shared helper arrives through the import map
 // ('platform-ui/*' → fingerprinted URLs); import order guarantees both
 // modules are initialized before this runs.
-import { esc, mount } from 'platform-ui/core';
+import { esc, mount, wordsOf } from 'platform-ui/core';
 import * as D from 'platform-ui/dates';
 
 (function () {
@@ -26,6 +26,10 @@ import * as D from 'platform-ui/dates';
     var input = root.querySelector('input');
     if (!input) return;
     var mode = root.getAttribute('data-ui-date-field-mode') || 'date';
+    var names = D.inLanguageOf(root);
+    var word = wordsOf(root, 'data-ui-date-field-words');
+    /** Every text here goes into markup, and a site may word it as it likes. */
+    function say(key, english) { return esc(word(key, english)); }
     input.readOnly = true;
     input.setAttribute('autocomplete', 'off');
     input.classList.add('uidf__input');
@@ -76,11 +80,11 @@ import * as D from 'platform-ui/dates';
       var todayKey = D.ymd(new Date());
       var selKey = selected ? D.ymd(selected) : '';
       var head = '<div class="uidf__head">' +
-        '<button type="button" class="uidf__nav" data-df="prev" aria-label="Previous month">‹</button>' +
-        '<span class="uidf__title">' + esc(D.MONTHS[cursor.getMonth()] + ' ' + cursor.getFullYear()) + '</span>' +
-        '<button type="button" class="uidf__nav" data-df="next" aria-label="Next month">›</button>' +
+        '<button type="button" class="uidf__nav" data-df="prev" aria-label="' + say('previous_month', 'Previous month') + '">‹</button>' +
+        '<span class="uidf__title">' + esc(names.month(cursor)) + '</span>' +
+        '<button type="button" class="uidf__nav" data-df="next" aria-label="' + say('next_month', 'Next month') + '">›</button>' +
         '</div>';
-      var wd = '<div class="uidf__wd">' + D.WEEKDAYS.map(function (w) { return '<div>' + w.charAt(0) + '</div>'; }).join('') + '</div>';
+      var wd = '<div class="uidf__wd">' + names.weekdays('narrow').map(function (w) { return '<div>' + esc(w) + '</div>'; }).join('') + '</div>';
       var cells = days.map(function (d) {
         var key = D.ymd(d);
         var cls = 'uidf__day' +
@@ -93,9 +97,9 @@ import * as D from 'platform-ui/dates';
         ? '<div class="uidf__timerow"><input type="time" class="uidf__time" data-df="time" value="' + esc(timeValueDefault()) + '"></div>'
         : '';
       var foot = '<div class="uidf__foot">' +
-        '<button type="button" class="uidf__link" data-df="clear">Clear</button>' +
-        '<button type="button" class="uidf__link" data-df="today">Today</button>' +
-        (mode === 'datetime' ? '<button type="button" class="uidf__done" data-df="done">Done</button>' : '') +
+        '<button type="button" class="uidf__link" data-df="clear">' + say('clear', 'Clear') + '</button>' +
+        '<button type="button" class="uidf__link" data-df="today">' + say('today', 'Today') + '</button>' +
+        (mode === 'datetime' ? '<button type="button" class="uidf__done" data-df="done">' + say('done', 'Done') + '</button>' : '') +
         '</div>';
       pop.innerHTML = head + wd + '<div class="uidf__grid">' + cells + '</div>' + time + foot;
     }

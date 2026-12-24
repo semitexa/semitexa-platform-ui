@@ -25,6 +25,8 @@
  */
 
 const SHELL_HEADER = 'X-Semitexa-Shell';
+/** 2: this client tells a page of another release apart (ofAnotherRelease). A server gives a page in parts to no less. */
+const SHELL_CLIENT = '2';
 const REGION_ATTR = 'data-shell-region';
 
 /**
@@ -72,6 +74,9 @@ let committedUrl = currentUrl();
 /** Rising token: a response for anything but the latest navigation is dropped. */
 let navigationToken = 0;
 
+/** The scripts this client added to the tab, by address: whether each one ran. Its tag is there before that is known. */
+const addedScripts = new Map();
+
 function currentUrl() {
     return window.location.pathname + window.location.search;
 }
@@ -108,9 +113,25 @@ function documentNonce() {
     return (script && script.nonce) || '';
 }
 
+function scriptType(el) {
+    return (el.getAttribute('type') || '').toLowerCase().trim();
+}
+
 function isExecutableScript(el) {
-    const type = (el.getAttribute('type') || '').toLowerCase().trim();
-    return EXECUTABLE_TYPES.indexOf(type) !== -1;
+    return EXECUTABLE_TYPES.indexOf(scriptType(el)) !== -1;
+}
+
+/**
+ * Whether an external script that has loaded also ran.
+ *
+ * A module fires `load` when it does not link too: for a name its import does not export, for a
+ * specifier this tab's import map does not have. import() of its address is answered with the
+ * outcome of that very module, and loads or runs nothing again.
+ */
+function ran(script) {
+    return scriptType(script) === 'module'
+        ? import(script.src).then(() => true, () => false)
+        : Promise.resolve(true);
 }
 
 /** Parse a region's HTML and neutralise every script it carries. */
@@ -147,7 +168,7 @@ function prepareRegion(html) {
  * `semitexa:navigation:committed` — before the file it needs had arrived, so
  * the page looked committed and behaved as though nothing had loaded.
  *
- * Resolves false when an external script fails, which the caller turns into a
+ * Resolves false when an external script does not run, which the caller turns into a
  * real navigation: a region whose code cannot load is not a region this client
  * can deliver.
  */
@@ -177,7 +198,7 @@ function activateScripts(root) {
         }
 
         return new Promise((resolve) => {
-            script.addEventListener('load', () => resolve(ok), { once: true });
+            script.addEventListener('load', () => ran(script).then((it) => resolve(ok && it)), { once: true });
             script.addEventListener('error', () => resolve(false), { once: true });
             inert.replaceWith(script);
             setTimeout(() => resolve(false), ASSET_TIMEOUT_MS);
@@ -235,6 +256,38 @@ function assetsOutsideRegions(payload) {
     };
 }
 
+/** An asset's address without its query, and the version in it: null for one that names none. */
+function versionOf(address) {
+    try {
+        const url = new URL(address, document.baseURI);
+        return [url.origin + url.pathname, url.searchParams.get('v')];
+    } catch (invalid) {
+        return [address, null];
+    }
+}
+
+/**
+ * Whether the arriving page is of another release than this tab: both name a script or a stylesheet
+ * of one address, under two versions.
+ *
+ * The import map and the modules of a tab stay those it was opened with. The arriving page's new
+ * scripts would run on the old core: one that imports a name it does not export does not run at
+ * all, and its component stays empty; a component of both releases would answer twice. The browser
+ * loads such a page whole.
+ */
+function ofAnotherRelease(assets) {
+    const here = new Map();
+    document.querySelectorAll('script[src], link[rel="stylesheet"][href]').forEach((tag) => {
+        const [address, version] = versionOf(tag.getAttribute('src') || tag.getAttribute('href'));
+        if (version !== null) here.set(address, version);
+    });
+
+    return [...((assets && assets.js) || []), ...((assets && assets.css) || [])].some((asset) => {
+        const [address, version] = versionOf(typeof asset === 'string' ? asset : asset.src || asset.href);
+        return version !== null && here.has(address) && here.get(address) !== version;
+    });
+}
+
 function ensureAssets(assets) {
     // TRUE, not undefined. This resolves to "did everything load", and the
     // caller falls back to a real navigation on false — so an envelope with no
@@ -256,9 +309,12 @@ function ensureAssets(assets) {
         const src = typeof asset === 'string' ? asset : asset.src;
         const type = typeof asset === 'string' ? '' : (asset.type || '');
         const attrs = (asset && asset.attrs) || {};
-        if (!src || document.querySelector('script[src="' + cssEscape(src) + '"]')) return;
+        if (!src) return;
+        // An earlier move asked for it, and may still wait for it (a link clicked twice): one answer for both.
+        if (addedScripts.has(src)) { pending.push(addedScripts.get(src)); return; }
+        if (document.querySelector('script[src="' + cssEscape(src) + '"]')) return;
 
-        pending.push(new Promise((resolve) => {
+        const answer = new Promise((resolve) => {
             const script = document.createElement('script');
             script.src = src;
             if (type !== '') script.setAttribute('type', type);
@@ -274,7 +330,7 @@ function ensureAssets(assets) {
             const nonce = documentNonce();
             if (nonce !== '') script.setAttribute('nonce', nonce);
 
-            script.addEventListener('load', () => resolve(true), { once: true });
+            script.addEventListener('load', () => ran(script).then(resolve), { once: true });
             script.addEventListener('error', () => resolve(false), { once: true });
             document.body.appendChild(script);
             if (script.noModule) resolve(true);
@@ -282,7 +338,9 @@ function ensureAssets(assets) {
             // arrived is a page whose behaviour is missing, and committing it
             // anyway announces a navigation nothing will bind to.
             setTimeout(() => resolve(false), ASSET_TIMEOUT_MS);
-        }));
+        });
+        addedScripts.set(src, answer);
+        pending.push(answer);
     });
 
     (assets.css || [])
@@ -301,7 +359,7 @@ function ensureAssets(assets) {
             setTimeout(() => resolve(true), ASSET_TIMEOUT_MS);
         })));
 
-    // false ONLY for a script that errored. A stylesheet that will not load
+    // false ONLY for a script that did not run. A stylesheet that will not load
     // costs the page its looks; a script that will not load costs it its
     // behaviour, and a swap is the wrong way to deliver that.
     return Promise.all(pending).then((results) => results.every(Boolean));
@@ -562,7 +620,7 @@ function fetchShell(url) {
 
     const answered = fetch(url, {
         credentials: 'same-origin',
-        headers: { [SHELL_HEADER]: '1' },
+        headers: { [SHELL_HEADER]: SHELL_CLIENT },
         signal: controller ? controller.signal : undefined,
     }).then((response) => {
         if (!response.ok) return null;
@@ -678,7 +736,7 @@ function pageMove(url, token, opts) {
     return fetchShell(url).then((payload) => {
         if (token !== navigationToken) return false;
 
-        if (!payload) {
+        if (!payload || ofAnotherRelease(payload.assets)) {
             fallback(url, opts.replace === true);
             return false;
         }

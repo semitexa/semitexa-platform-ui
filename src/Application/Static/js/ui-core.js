@@ -59,6 +59,20 @@
         });
     }
 
+    /**
+     * What a runtime says, in the language of the page: its template puts the translated words into
+     * this attribute of the root as JSON, and a word it does not give is said in English. Plain text:
+     * whoever puts it into markup escapes it.
+     */
+    function wordsOf(root, attribute) {
+        var words = {};
+        try { words = JSON.parse(root.getAttribute(attribute) || '{}') || {}; } catch (e) { words = {}; }
+        return function (key, english, values) {
+            var text = typeof words[key] === 'string' && words[key] !== '' ? words[key] : english;
+            return text.replace(/\{(\w+)\}/g, function (whole, name) { return values && values[name] !== undefined ? String(values[name]) : whole; });
+        };
+    }
+
     function readCsrfToken() {
         var pairs = document.cookie ? document.cookie.split(/;\s*/) : [];
         for (var i = 0; i < pairs.length; i++) {
@@ -478,6 +492,7 @@
     ns.core = {
         version: 2,
         esc: esc,
+        wordsOf: wordsOf,
         readCsrfToken: readCsrfToken,
         withCsrf: withCsrf,
         fetchJson: fetchJson,
@@ -499,6 +514,7 @@
  */
 const __core = window.SemitexaUi.core;
 export const esc = __core.esc;
+export const wordsOf = __core.wordsOf;
 export const readCsrfToken = __core.readCsrfToken;
 export const withCsrf = __core.withCsrf;
 export const fetchJson = __core.fetchJson;

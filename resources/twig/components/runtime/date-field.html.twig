@@ -14,6 +14,9 @@
  #   {{ date_field.render('appointment', 'date', 'Appointment date') }}
  #
  # Args: name (required), mode ('date'|'datetime'), label, value, placeholder
+ #
+ # Its words are `platform-ui.date_field.*` in the language of the page; the names of days and
+ # months are the browser's, for the nearest `lang`.
  #}
 {% macro render(name, mode = 'date', label = null, value = '', placeholder = null) %}
     {# Required here rather than globally: this is the only markup the runtime
@@ -23,12 +26,18 @@
        vanish in silence, and now reaches the head through the dynamic CSS
        marker. #}
     {{ asset_require('platform-ui:js:date-field-runtime') }}{{ asset_require('platform-ui:css:date-field') }}
-    <div data-ui-component="platform.date-field" data-ui-date-field="1" data-ui-date-field-mode="{{ mode }}" class="uidf">
+    {# A word with no translation is left out, and the runtime says it in English. #}
+    {%- set _df_words = {} -%}
+    {%- for _word in ['previous_month', 'next_month', 'clear', 'today', 'done', 'pick_date', 'pick_date_time'] -%}
+        {%- set _said = trans('platform-ui.date_field.' ~ _word) -%}
+        {%- if _said != 'platform-ui.date_field.' ~ _word -%}{%- set _df_words = _df_words|merge({(_word): _said}) -%}{%- endif -%}
+    {%- endfor -%}
+    <div data-ui-component="platform.date-field" data-ui-date-field="1" data-ui-date-field-mode="{{ mode }}" data-ui-date-field-words="{{ _df_words|json_encode }}" class="uidf">
         {{ component('platform.field', {
             name: name,
             label: label,
             value: value,
-            placeholder: placeholder|default(mode == 'datetime' ? 'Pick date & time' : 'Pick a date')
+            placeholder: placeholder|default(mode == 'datetime' ? _df_words.pick_date_time|default('Pick date & time') : _df_words.pick_date|default('Pick a date'))
         }) }}
     </div>
 {% endmacro %}

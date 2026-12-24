@@ -40,7 +40,7 @@
 // ES module: CSRF plumbing + the live-feed transport arrive through the
 // import map ('platform-ui/core' -> fingerprinted URL); the import graph
 // guarantees the core is initialized before this executes.
-import { withCsrf, openFeedChannel, mount } from 'platform-ui/core';
+import { withCsrf, openFeedChannel, mount, wordsOf as wordsIn } from 'platform-ui/core';
 
 (function () {
     'use strict';
@@ -250,12 +250,7 @@ import { withCsrf, openFeedChannel, mount } from 'platform-ui/core';
 
     /** The page's own words (grid-v2.html.twig translates them), the English ones where it gives none. */
     function wordsOf(root) {
-        var words = {};
-        try { words = JSON.parse(root.getAttribute('data-ui-grid-words') || '{}') || {}; } catch (e) { words = {}; }
-        return function (key, english, values) {
-            var text = typeof words[key] === 'string' && words[key] !== '' ? words[key] : english;
-            return text.replace(/\{(\w+)\}/g, function (whole, name) { return values && values[name] !== undefined ? String(values[name]) : whole; });
-        };
+        return wordsIn(root, 'data-ui-grid-words');
     }
 
     // ------------------------------------------------------------------

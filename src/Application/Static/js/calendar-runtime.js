@@ -11,10 +11,10 @@
 // ES module: shared helpers arrive through the import map ('platform-ui/*'
 // -> fingerprinted URLs) — import order guarantees both are initialized
 // before this executes; no manual load-order contract to uphold.
-import { esc, fetchJson, openFeedChannel, mount } from 'platform-ui/core';
+import { esc, fetchJson, openFeedChannel, mount, wordsOf } from 'platform-ui/core';
 import {
-  WEEKDAYS, MONTHS, ymd, hm, startOfDay, addDays, startOfMonth,
-  mondayIndex, gridDays, localDatetimeValue
+  ymd, hm, startOfDay, addDays, startOfMonth,
+  gridDays, localDatetimeValue, inLanguageOf
 } from 'platform-ui/dates';
 
 (function () {
@@ -35,6 +35,10 @@ import {
     var saveUrl = root.getAttribute('data-ui-calendar-save') || (endpoint + '/save');
     var deleteUrl = root.getAttribute('data-ui-calendar-delete') || (endpoint + '/delete');
     var userId = root.getAttribute('data-ui-calendar-user') || '';
+    var names = inLanguageOf(root);
+    var word = wordsOf(root, 'data-ui-calendar-words');
+    /** Every text here goes into markup, and a site may word it as it likes. */
+    function say(key, english, values) { return esc(word(key, english, values)); }
 
     var S = {
       released: false,
@@ -154,15 +158,14 @@ import {
     }
 
     function headHtml() {
-      var title = MONTHS[S.cursor.getMonth()] + ' ' + S.cursor.getFullYear();
       return '<div class="uical__head">' +
         '<div class="uical__nav">' +
-        '<button type="button" class="uical__btn" data-cal="prev" aria-label="Previous month">‹</button>' +
-        '<button type="button" class="uical__btn" data-cal="today">Today</button>' +
-        '<button type="button" class="uical__btn" data-cal="next" aria-label="Next month">›</button>' +
+        '<button type="button" class="uical__btn" data-cal="prev" aria-label="' + say('previous_month', 'Previous month') + '">‹</button>' +
+        '<button type="button" class="uical__btn" data-cal="today">' + say('today', 'Today') + '</button>' +
+        '<button type="button" class="uical__btn" data-cal="next" aria-label="' + say('next_month', 'Next month') + '">›</button>' +
         '</div>' +
-        '<div class="uical__title">' + esc(title) + '</div>' +
-        '<button type="button" class="uical__btn uical__btn--go" data-cal="new">＋ New event</button>' +
+        '<div class="uical__title">' + esc(names.month(S.cursor)) + '</div>' +
+        '<button type="button" class="uical__btn uical__btn--go" data-cal="new">＋ ' + say('new_event', 'New event') + '</button>' +
         '</div>';
     }
 
@@ -172,7 +175,7 @@ import {
       var selKey = ymd(S.selected);
       var month = S.cursor.getMonth();
       var head = '<div class="uical__weekdays">' +
-        WEEKDAYS.map(function (w) { return '<div>' + w + '</div>'; }).join('') + '</div>';
+        names.weekdays('short').map(function (w) { return '<div>' + esc(w) + '</div>'; }).join('') + '</div>';
       var cells = days.map(function (day) {
         var key = ymd(day);
         var evs = eventsForDay(day);
@@ -181,7 +184,7 @@ import {
             (e.all_day ? '' : '<span class="uical__chip-t">' + esc(hm(new Date(e.starts_at))) + '</span> ') +
             esc(e.title) + '</button>';
         }).join('');
-        var more = evs.length > 3 ? '<div class="uical__more">+' + (evs.length - 3) + ' more</div>' : '';
+        var more = evs.length > 3 ? '<div class="uical__more">' + say('more', '+{count} more', { count: evs.length - 3 }) + '</div>' : '';
         var cls = 'uical__day' +
           (day.getMonth() !== month ? ' is-other' : '') +
           (key === todayKey ? ' is-today' : '') +
@@ -195,43 +198,45 @@ import {
 
     function agendaHtml() {
       var evs = eventsForDay(S.selected);
-      var label = WEEKDAYS[mondayIndex(S.selected)] + ', ' + MONTHS[S.selected.getMonth()] + ' ' + S.selected.getDate();
       var list = evs.length === 0
-        ? '<div class="uical__empty">Nothing planned.</div>'
+        ? '<div class="uical__empty">' + say('empty', 'Nothing planned.') + '</div>'
         : evs.map(function (e) {
-          var time = e.all_day ? 'All day' : (hm(new Date(e.starts_at)) + '–' + hm(new Date(e.ends_at)));
+          var time = e.all_day ? word('all_day', 'All day') : (hm(new Date(e.starts_at)) + '–' + hm(new Date(e.ends_at)));
           return '<button type="button" class="uical__item" data-cal="edit" data-id="' + esc(e.id) + '">' +
             '<span class="uical__dot" style="background:' + esc(colorOf(e.color)) + '"></span>' +
             '<span class="uical__item-time">' + esc(time) + '</span>' +
             '<span class="uical__item-title">' + esc(e.title) + (e.location ? ' · ' + esc(e.location) : '') + '</span></button>';
         }).join('');
-      return '<div class="uical__agenda"><div class="uical__agenda-head">' + esc(label) + '</div>' +
+      return '<div class="uical__agenda"><div class="uical__agenda-head">' + esc(names.day(S.selected)) + '</div>' +
         '<div class="uical__agenda-list">' + list + '</div>' +
-        '<button type="button" class="uical__btn uical__btn--go uical__agenda-new" data-cal="new">＋ New on this day</button></div>';
+        '<button type="button" class="uical__btn uical__btn--go uical__agenda-new" data-cal="new">＋ ' + say('new_on_day', 'New on this day') + '</button></div>';
     }
 
     function editorHtml() {
       var e = S.editing;
       return '<div class="uical__overlay" data-cal="cancel-bg">' +
         '<form class="uical__editor" data-cal-editor>' +
-        '<div class="uical__editor-head">' + (e.id ? 'Edit event' : 'New event') + '</div>' +
-        '<label class="uical__f"><span>Title</span><input id="uical-title-input" name="title" value="' + esc(e.title || '') + '" maxlength="200" required></label>' +
-        '<label class="uical__f uical__f--check"><input type="checkbox" name="allDay"' + (e.all_day ? ' checked' : '') + '> All day</label>' +
+        '<div class="uical__editor-head">' + (e.id ? say('edit_event', 'Edit event') : say('new_event', 'New event')) + '</div>' +
+        '<label class="uical__f"><span>' + say('title', 'Title') + '</span><input id="uical-title-input" name="title" value="' + esc(e.title || '') + '" maxlength="200" required></label>' +
+        '<label class="uical__f uical__f--check"><input type="checkbox" name="allDay"' + (e.all_day ? ' checked' : '') + '> ' + say('all_day', 'All day') + '</label>' +
         '<div class="uical__row">' +
-        '<label class="uical__f"><span>Start</span><input type="datetime-local" name="startsAt" value="' + esc(e.startsAt) + '" required></label>' +
-        '<label class="uical__f"><span>End</span><input type="datetime-local" name="endsAt" value="' + esc(e.endsAt) + '" required></label>' +
+        '<label class="uical__f"><span>' + say('start', 'Start') + '</span><input type="datetime-local" name="startsAt" value="' + esc(e.startsAt) + '" required></label>' +
+        '<label class="uical__f"><span>' + say('end', 'End') + '</span><input type="datetime-local" name="endsAt" value="' + esc(e.endsAt) + '" required></label>' +
         '</div>' +
-        '<label class="uical__f"><span>Location</span><input name="location" value="' + esc(e.location || '') + '" maxlength="200"></label>' +
-        '<label class="uical__f"><span>Notes</span><textarea name="notes" rows="2">' + esc(e.notes || '') + '</textarea></label>' +
-        '<label class="uical__f"><span>Colour</span><select name="color">' +
-        ['blue', 'green', 'amber', 'red', 'violet', 'slate'].map(function (c) {
-          return '<option value="' + c + '"' + (e.color === c ? ' selected' : '') + '>' + c + '</option>';
+        '<label class="uical__f"><span>' + say('location', 'Location') + '</span><input name="location" value="' + esc(e.location || '') + '" maxlength="200"></label>' +
+        '<label class="uical__f"><span>' + say('notes', 'Notes') + '</span><textarea name="notes" rows="2">' + esc(e.notes || '') + '</textarea></label>' +
+        '<label class="uical__f"><span>' + say('colour', 'Colour') + '</span><select name="color">' +
+        [
+          ['blue', say('blue', 'Blue')], ['green', say('green', 'Green')], ['amber', say('amber', 'Amber')],
+          ['red', say('red', 'Red')], ['violet', say('violet', 'Violet')], ['slate', say('slate', 'Slate')]
+        ].map(function (c) {
+          return '<option value="' + c[0] + '"' + (e.color === c[0] ? ' selected' : '') + '>' + c[1] + '</option>';
         }).join('') + '</select></label>' +
         '<div class="uical__editor-actions">' +
-        (e.id ? '<button type="button" class="uical__btn uical__btn--danger" data-cal="delete" data-id="' + esc(e.id) + '">Delete</button>' : '<span></span>') +
+        (e.id ? '<button type="button" class="uical__btn uical__btn--danger" data-cal="delete" data-id="' + esc(e.id) + '">' + say('delete', 'Delete') + '</button>' : '<span></span>') +
         '<span class="uical__spacer"></span>' +
-        '<button type="button" class="uical__btn" data-cal="cancel">Cancel</button>' +
-        '<button type="submit" class="uical__btn uical__btn--go">Save</button>' +
+        '<button type="button" class="uical__btn" data-cal="cancel">' + say('cancel', 'Cancel') + '</button>' +
+        '<button type="submit" class="uical__btn uical__btn--go">' + say('save', 'Save') + '</button>' +
         '</div></form></div>';
     }
 
