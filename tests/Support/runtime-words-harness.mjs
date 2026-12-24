@@ -3,16 +3,15 @@
 // stdin: {js: the scripts' folder, lang: the language of the element around them, words: {calendar, date_field}}.
 // stdout: what each part shows, its texts and labels in the order they stand.
 import { readFileSync } from 'node:fs';
-import { registerHooks } from 'node:module';
-import { pathToFileURL } from 'node:url';
 
 const scenario = JSON.parse(readFileSync(0, 'utf8'));
-const shipped = (name) => pathToFileURL(`${scenario.js}/${name}.js`).href;
-const imported = { 'platform-ui/core': shipped('ui-core'), 'platform-ui/dates': shipped('calendar-dates') };
-registerHooks({
-    resolve: (name, context, next) => (imported[name] ? { url: imported[name], shortCircuit: true } : next(name, context)),
-    load: (url, context, next) => (url.startsWith(shipped('').replace('.js', '')) ? { format: 'module', source: readFileSync(new URL(url)), shortCircuit: true } : next(url, context)),
-});
+// Addresses of the files' own text. node has no import map: the names a script imports become the addresses they stand for.
+const imported = {};
+const shipped = (name) => 'data:text/javascript;base64,' + Buffer.from(
+    readFileSync(`${scenario.js}/${name}.js`, 'utf8').replace(/(?<=from ')platform-ui\/\w+(?=')/g, (module) => imported[module]),
+).toString('base64');
+imported['platform-ui/core'] = shipped('ui-core');
+imported['platform-ui/dates'] = shipped('calendar-dates');
 
 const RealDate = Date;
 globalThis.Date = class extends RealDate { constructor(...at) { super(...(at.length ? at : [2026, 11, 24, 12])); } };

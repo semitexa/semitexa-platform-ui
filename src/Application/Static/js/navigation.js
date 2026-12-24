@@ -25,6 +25,8 @@
  */
 
 const SHELL_HEADER = 'X-Semitexa-Shell';
+/** 2: this client tells a page of another release apart (ofAnotherRelease). A server gives a page in parts to no less. */
+const SHELL_CLIENT = '2';
 const REGION_ATTR = 'data-shell-region';
 
 /**
@@ -235,6 +237,38 @@ function assetsOutsideRegions(payload) {
     };
 }
 
+/** An asset's address without its query, and the version in it: null for one that names none. */
+function versionOf(address) {
+    try {
+        const url = new URL(address, document.baseURI);
+        return [url.origin + url.pathname, url.searchParams.get('v')];
+    } catch (invalid) {
+        return [address, null];
+    }
+}
+
+/**
+ * Whether the arriving page is of another release than this tab: both name a script or a stylesheet
+ * of one address, under two versions.
+ *
+ * The import map and the modules of a tab stay those it was opened with. The arriving page's new
+ * scripts would run on the old core: one that imports a name it does not export does not run at
+ * all, and its component stays empty; a component of both releases would answer twice. The browser
+ * loads such a page whole.
+ */
+function ofAnotherRelease(assets) {
+    const here = new Map();
+    document.querySelectorAll('script[src], link[rel="stylesheet"][href]').forEach((tag) => {
+        const [address, version] = versionOf(tag.getAttribute('src') || tag.getAttribute('href'));
+        if (version !== null) here.set(address, version);
+    });
+
+    return [...((assets && assets.js) || []), ...((assets && assets.css) || [])].some((asset) => {
+        const [address, version] = versionOf(typeof asset === 'string' ? asset : asset.src || asset.href);
+        return version !== null && here.has(address) && here.get(address) !== version;
+    });
+}
+
 function ensureAssets(assets) {
     // TRUE, not undefined. This resolves to "did everything load", and the
     // caller falls back to a real navigation on false — so an envelope with no
@@ -242,6 +276,12 @@ function ensureAssets(assets) {
     if (!assets) return Promise.resolve(true);
 
     const pending = [];
+
+    // A module that does not link, for a name its import does not export or a specifier this tab's
+    // import map does not have, fires `load` like any other. Only the window hears that it never ran.
+    let ran = true;
+    const hear = () => { ran = false; };
+    window.addEventListener('error', hear);
 
     // The server says what each script IS. A module added as a classic script
     // is a syntax error the first time it imports anything, and a classic
@@ -304,7 +344,10 @@ function ensureAssets(assets) {
     // false ONLY for a script that errored. A stylesheet that will not load
     // costs the page its looks; a script that will not load costs it its
     // behaviour, and a swap is the wrong way to deliver that.
-    return Promise.all(pending).then((results) => results.every(Boolean));
+    return Promise.all(pending).then((results) => {
+        window.removeEventListener('error', hear);
+        return ran && results.every(Boolean);
+    });
 }
 
 /**
@@ -562,7 +605,7 @@ function fetchShell(url) {
 
     const answered = fetch(url, {
         credentials: 'same-origin',
-        headers: { [SHELL_HEADER]: '1' },
+        headers: { [SHELL_HEADER]: SHELL_CLIENT },
         signal: controller ? controller.signal : undefined,
     }).then((response) => {
         if (!response.ok) return null;
@@ -678,7 +721,7 @@ function pageMove(url, token, opts) {
     return fetchShell(url).then((payload) => {
         if (token !== navigationToken) return false;
 
-        if (!payload) {
+        if (!payload || ofAnotherRelease(payload.assets)) {
             fallback(url, opts.replace === true);
             return false;
         }

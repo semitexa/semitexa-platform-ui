@@ -127,7 +127,8 @@ final class RuntimeWordsTest extends TestCase
      */
     private function said(?string $language, array $words): array
     {
-        $process = proc_open(['node', self::ROOT . '/tests/Support/runtime-words-harness.mjs'], [['pipe', 'r'], ['pipe', 'w'], ['pipe', 'w']], $pipes);
+        // node's own language is a third one: names that are neither the page's nor English were left to the browser.
+        $process = proc_open(['node', self::ROOT . '/tests/Support/runtime-words-harness.mjs'], [['pipe', 'r'], ['pipe', 'w'], ['pipe', 'w']], $pipes, null, ['LC_ALL' => 'de_DE.UTF-8'] + getenv());
         self::assertIsResource($process);
         fwrite($pipes[0], json_encode(['js' => realpath(self::ROOT . '/src/Application/Static/js'), 'lang' => $language, 'words' => (object) $words], JSON_THROW_ON_ERROR));
         fclose($pipes[0]);
