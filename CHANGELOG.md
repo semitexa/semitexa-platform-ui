@@ -36,7 +36,8 @@ next release tag. This file is machine-read by `update:changelog` and the OS
   with everything typed in it, the grid keeps its rows and its selection, the file is taken. The
   same holds for your own component with something in its slots. One your script fills says so in
   its template: `ui_event_manifest(_ui_instance, renew: true)`. An authorizer that is a
-  `UiRefreshAuthorizerInterface` is asked before its events are signed again too.
+  `UiRefreshAuthorizerInterface` is asked before its events are signed again too. A form or a grid
+  open since before the update says that it is out of date, with what was typed still in it.
 
 ## 2026.12.24.0813 — 2026-12-24
 

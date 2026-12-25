@@ -86,6 +86,7 @@ final class UiRefreshFinisherTest extends TestCase
         $claims = SignedContext::verify($token);
         self::assertIsArray($claims);
         self::assertEquals(['rf' => 'refresh.button', 'i' => 'uci_1', 'pr' => ['label' => 'Go'], 'who' => ''], array_intersect_key($claims, ['rf' => 1, 'i' => 1, 'pr' => 1, 'who' => 1, 'sub' => 1]));
+        self::assertSame([true, false], [isset($claims['rf']), isset($claims['rn'])], 'drawn again, not signed again');
         self::assertArrayNotHasKey('p', $claims, 'it names no part, so it is never an event context');
         self::assertArrayNotHasKey('e', $claims);
         self::assertGreaterThan(time() + SignedContext::DEFAULT_TTL_SECONDS, $claims['exp']);
@@ -141,7 +142,8 @@ final class UiRefreshFinisherTest extends TestCase
     {
         $store = new MemoryStateStore();
         UiComponentStates::use($store);
-        $token = $this->token($this->manifest(renew: true, props: ['rows' => str_repeat('r', 2000)]));
+        $manifest = $this->manifest(renew: true, props: ['rows' => str_repeat('r', 2000)]);
+        $token = $this->token($manifest);
         self::assertSame([true, false], [isset($token['st']), isset($token['pr'])], 'props kept on the server never go into the page');
         $kept = $store->items;
         self::assertCount(1, $kept);
@@ -149,11 +151,60 @@ final class UiRefreshFinisherTest extends TestCase
         $signed = $this->contexts((string) UiRefreshFinisher::redraw($token, null)->patches[0]->value);
 
         self::assertSame([array_key_first($kept), array_key_first($kept)], array_column($signed, 'st'));
+        self::assertEquals($this->contexts($manifest), $signed, 'its key alone, though it was read');
         self::assertSame($kept, $store->items);
 
         $store->items = [];
         $this->expectExceptionObject(new UiInteractionUnprocessableException('state_expired', 'This view has expired. Reload the page.'));
         UiRefreshFinisher::redraw($token, null);
+    }
+
+    /** What the page was drawn with has nowhere to be kept, and once there is a place, an event has saved newer. */
+    #[Test]
+    #[TestWith([2000, 'pr'])]
+    #[TestWith([5000, 'pl'])]
+    public function what_an_event_saved_stays_when_the_page_was_drawn_without_a_store(int $bytes, string $carried): void
+    {
+        $manifest = $this->manifest(renew: true, props: ['rows' => str_repeat('r', $bytes)]);
+        $token = $this->token($manifest);
+        self::assertSame([true, false], [isset($token[$carried]), isset($token['st'])]);
+        $store = new MemoryStateStore();
+        UiComponentStates::use($store);
+        $key = (string) UiComponentStates::persist(RefreshButtonFixture::class, 'uci_1', ['rows' => str_repeat('n', $bytes)]);
+        $newer = $store->items;
+        self::assertSame([$key], array_keys($newer));
+
+        $signed = $this->contexts((string) UiRefreshFinisher::redraw($token, null)->patches[0]->value);
+
+        self::assertEquals($this->contexts($manifest), $signed);
+        self::assertSame($newer, $store->items);
+    }
+
+    /** A server from before it knows `rf` alone, and would draw the component without what stood in it. */
+    #[Test]
+    public function the_token_to_sign_again_goes_by_another_name_than_the_one_to_draw(): void
+    {
+        $token = $this->token($this->manifest(renew: true));
+        self::assertSame(['refresh.button', false], [$token['rn'], isset($token['rf'])]);
+
+        unset($token['ev']);
+        $again = UiRefreshFinisher::redraw($token, static fn (): string => self::fail('it must not be drawn again'));
+        self::assertSame('event-manifest', $again->patches[0]->targetName);
+    }
+
+    /** A page open since before an update carries the token to draw whatever the component. */
+    #[Test]
+    public function what_its_props_do_not_draw_is_not_drawn_for_a_page_from_before_that_was_known(): void
+    {
+        $asked = ['rf' => 'refresh.button', 'i' => 'uci_1', 'who' => '', 'pr' => ['title' => 'Order']];
+        $draws = static fn (string $manifest): \Closure => static fn (string $name, array $props): string => $name . json_encode($props) . $manifest;
+
+        $plain = $this->manifest(renew: true, instance: 'uci_2') . $this->manifest(renew: false);
+        $patch = UiRefreshFinisher::redraw($asked, $draws($plain))->patches[0];
+        self::assertSame([UiResponsePatch::OP_MORPH, 'uci_1', 'refresh.button{"instanceId":"uci_1","title":"Order"}' . $plain], [$patch->op, $patch->targetInstance, $patch->value]);
+
+        $this->expectExceptionObject(new UiInteractionUnprocessableException('state_expired', 'This view has expired. Reload the page.'));
+        UiRefreshFinisher::redraw($asked, $draws($this->manifest(renew: true)));
     }
 
     /** The state is read first, for the authorizer to be told of it; an event may save newer before the answer. */

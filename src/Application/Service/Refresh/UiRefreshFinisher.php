@@ -14,6 +14,7 @@ use Semitexa\PlatformUi\Application\Service\Island\UiIslandInterface;
 use Semitexa\PlatformUi\Application\Service\Submit\UiFormSubmitLifecycle;
 use Semitexa\PlatformUi\Domain\Exception\UiInteractionForbiddenException;
 use Semitexa\PlatformUi\Domain\Exception\UiInteractionNotFoundException;
+use Semitexa\PlatformUi\Domain\Exception\UiInteractionUnprocessableException;
 use Semitexa\PlatformUi\Domain\Model\Event\UiInteractionResult;
 use Semitexa\PlatformUi\Domain\Model\Event\UiResponsePatch;
 use Semitexa\Ssr\Application\Service\Component\ComponentRenderFinisherInterface;
@@ -42,6 +43,12 @@ use Semitexa\Ssr\Application\Service\UiEvent\UiSseSessionState;
  * answer is the manifest signed again, and nothing else on the page changes.
  * What the visitor may do is asked when an event runs, as for any other.
  *
+ * The page and the server that answers may be of two releases. The two tokens
+ * go by names of their own ({@see self::DRAW}, {@see self::SIGN}), so a server
+ * that knows only the first refuses the second; and a component that says
+ * `data-ui-renew` is not drawn for a page that still asks for it. Refused, the
+ * page keeps what stands in it and says that it is out of date.
+ *
  * Either token gives back only what this visitor was already given: the same
  * component with the same props, for the same session (SignedContext binds it)
  * and the same signed-in subject. It is no event's context (it carries no part
@@ -52,6 +59,12 @@ final class UiRefreshFinisher implements ComponentRenderFinisherInterface
 {
     /** A page left open all day can still be clicked. */
     public const TOKEN_TTL_SECONDS = 86400;
+
+    /** The claim that names the component of a token: it is drawn again. */
+    public const DRAW = 'rf';
+
+    /** The same, and its events are signed again. */
+    public const SIGN = 'rn';
 
     public function finish(string $componentName, string $componentClass, string $instanceId, array $props, string $html): string
     {
@@ -66,12 +79,14 @@ final class UiRefreshFinisher implements ComponentRenderFinisherInterface
         if (!self::boundToASession()) {
             return $html;
         }
-        $what = self::signedWith($componentName, $instanceId, $html) ?? self::drawnWith($componentClass, $props);
+        $renewed = self::signedWith($componentName, $instanceId, $html);
+        $what = $renewed ?? self::drawnWith($componentClass, $props);
         if ($what === null || $what === []) {
             return $html;
         }
 
-        $claims = ['rf' => $componentName, 'i' => $instanceId, 'who' => UiPermissions::subjectId()] + $what;
+        $kind = $renewed === null ? self::DRAW : self::SIGN;
+        $claims = [$kind => $componentName, 'i' => $instanceId, 'who' => UiPermissions::subjectId()] + $what;
         $pageSession = UiSseSessionState::current();
         if ($pageSession !== null) {
             $claims['sub'] = $pageSession;
@@ -111,7 +126,7 @@ final class UiRefreshFinisher implements ComponentRenderFinisherInterface
      */
     public static function redraw(array $claims, ?\Closure $render, ?UiRefreshAuthorizerInterface $authorizer = null): UiInteractionResult
     {
-        $componentName = is_string($claims['rf'] ?? null) ? $claims['rf'] : '';
+        $componentName = $claims[self::SIGN] ?? $claims[self::DRAW] ?? null;
         $instanceId = is_string($claims['i'] ?? null) ? $claims['i'] : '';
         if ($instanceId === '' || ($claims['who'] ?? null) !== UiPermissions::subjectId()) {
             throw new UiInteractionForbiddenException(
@@ -119,8 +134,8 @@ final class UiRefreshFinisher implements ComponentRenderFinisherInterface
                 'The component was drawn for another visitor; reload the page.',
             );
         }
-        $events = is_array($claims['ev'] ?? null) ? $claims['ev'] : null;
-        $metadata = UiComponentRegistry::get($componentName);
+        $events = isset($claims[self::SIGN]) ? (array) ($claims['ev'] ?? []) : null;
+        $metadata = is_string($componentName) ? UiComponentRegistry::get($componentName) : null;
         if ($metadata === null || ($render === null && $events === null)) {
             throw new UiInteractionNotFoundException(
                 'unknown_component',
@@ -151,9 +166,13 @@ final class UiRefreshFinisher implements ComponentRenderFinisherInterface
             ]);
         }
 
-        return UiInteractionResult::patch([
-            UiResponsePatch::morph($instanceId, $render($componentName, ['instanceId' => $instanceId] + $props)),
-        ]);
+        $drawn = $render($componentName, ['instanceId' => $instanceId] + $props);
+        if (self::signedWith($metadata->name, $instanceId, $drawn) !== null) {
+            // The page is of a release that did not know: what stands in it would be gone.
+            throw new UiInteractionUnprocessableException('state_expired', 'This view has expired. Reload the page.');
+        }
+
+        return UiInteractionResult::patch([UiResponsePatch::morph($instanceId, $drawn)]);
     }
 
     /**
