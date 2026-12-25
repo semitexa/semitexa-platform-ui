@@ -66,7 +66,7 @@ mount(FORM, {
         const id = root.getAttribute('data-ui-component-instance-id');
         const status = () => form.querySelector(':scope > [data-ui-patch-target="form-status"]');
         const firstStatus = status()?.textContent ?? '';
-        // By the fields' names: what the server has, and what it will have if it accepts the submit it has not answered yet.
+        // By the fields' names: what the server has, and what the last submit took along, as its answer has made it.
         let { saved, sent } = kept.get(root) ?? { saved: {}, sent: null };
         // What the server is changing in the page now, the innermost first (a page may draw a part again as soon as
         // it hears of another): what was in the form before, and what the change is an answer to. That is a 'submit' of
@@ -156,8 +156,7 @@ mount(FORM, {
         // What the submit took along, as its answer has made it: whatever else is in a field by now came there while
         // it was on its way. A page that saves the form in a way of its own has saved what is there.
         ctx.on(root, 'ui-form:accepted', () => {
-            saved = (updates[0]?.by === 'submit' && sent) || forms.values(root);
-            sent = null;
+            saved = updates[0]?.by === 'submit' && sent ? { ...sent } : forms.values(root);
             // At once: the answer may leave the page next.
             tell();
         });

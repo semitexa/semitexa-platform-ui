@@ -993,7 +993,7 @@ import { withCsrf, mount, envelope, hug } from 'platform-ui/core';
                 return;
             }
 
-            rememberAsked(captured, correlationId);
+            var question = rememberAsked(captured, correlationId);
             emitTransportEvent('semitexa:ui-event:dispatching', {
                 captured: captured,
                 dispatchId: dispatchId,
@@ -1013,11 +1013,11 @@ import { withCsrf, mount, envelope, hug } from 'platform-ui/core';
                 return resp.text().then(function (text) {
                     // The answer to THIS action ends its loading state.
                     endLoading(loading);
-                    answered(correlationId);
                     var parsed = null;
                     try { parsed = text ? JSON.parse(text) : null; } catch (parseErr) {
                         parsed = null;
                     }
+                    answered(question, resp.ok && parsed ? parsed.streamedPatchCount || 0 : Infinity);
                     if (resp.ok) {
                         emitTransportEvent('semitexa:ui-event:dispatched', {
                             captured: captured,
@@ -1026,7 +1026,7 @@ import { withCsrf, mount, envelope, hug } from 'platform-ui/core';
                             status: resp.status,
                             response: parsed
                         });
-                        if (overtakenByReset(correlationId)) return;
+                        if (overtakenByReset(question)) return;
                         applyResponsePatches(parsed, captured);
                         // Client-local form-level aggregate. Reads the
                         // validation state the server already returned
@@ -1078,7 +1078,7 @@ import { withCsrf, mount, envelope, hug } from 'platform-ui/core';
                 });
             }).catch(function (err) {
                 endLoading(loading);
-                answered(correlationId);
+                answered(question, Infinity);
                 rollBackOptimistic(optimistic, captured);
                 emitTransportEvent('semitexa:ui-event:failed', {
                     captured: captured,
@@ -1111,13 +1111,12 @@ import { withCsrf, mount, envelope, hug } from 'platform-ui/core';
     // its value and takes the value back at once: the verdict on it is no
     // verdict on what the field holds when it comes, and is dropped.
     //
-    // By the page's stream an answer says only which question it answers, so
-    // they are remembered: every one until HUG has answered it, and the last
-    // ones of those, whose patches may come by the stream later still.
+    // By the page's stream a patch says only which question it answers, so a
+    // question is remembered until HUG has answered it and as many patches as
+    // that answer announced have come by the stream, before it or after.
     var RESETS = new WeakMap(); // form -> how many times it was reset
-    var ASKED = [];             // [{ id: correlationId, askedIn, askedBy: instance, form: a field's, resets }]
-    var ANSWERED = [];          // the same, oldest first
-    var ANSWERED_LIMIT = 50;
+    var ASKED = [];             // [{ id: correlationId, askedIn, askedBy: instance, form: a field's, resets, came: patches, of: how many }], oldest first
+    var OVERDUE_LIMIT = 50;     // answered, and still not all of them came: the stream may have broken, or HUG's own answer was lost
 
     document.addEventListener('reset', function (ev) {
         RESETS.set(ev.target, resetsOf(ev.target) + 1);
@@ -1127,33 +1126,42 @@ import { withCsrf, mount, envelope, hug } from 'platform-ui/core';
         return (form && RESETS.get(form)) || 0;
     }
 
+    /** One that was not asked in a form. */
+    function askedElsewhere() {
+        return { askedIn: null, askedBy: null, form: null, came: 0, of: null };
+    }
+
     function rememberAsked(captured, correlationId) {
         var root = instanceRoot(captured.instanceId);
         captured.askedIn = root && root.closest('[data-ui-form-aggregate="1"][data-ui-component-instance-id]');
-        if (!captured.askedIn) return;
+        if (!captured.askedIn) return askedElsewhere();
         captured.askedBy = captured.instanceId;
         var form = captured.component === 'platform.field' && captured.element ? captured.element.closest('form') : null;
-        ASKED.push({ id: correlationId, askedIn: captured.askedIn, askedBy: captured.askedBy, form: form, resets: captured.resets });
+        ASKED.push({ id: correlationId, askedIn: captured.askedIn, askedBy: captured.askedBy, form: form, resets: captured.resets, came: 0, of: null });
+        return ASKED[ASKED.length - 1];
     }
 
-    /** HUG has answered it, or never will. */
-    function answered(correlationId) {
-        ASKED = ASKED.filter(function (asked) {
-            if (asked.id !== correlationId) return true;
-            ANSWERED.push(asked);
-            return false;
-        });
-        if (ANSWERED.length > ANSWERED_LIMIT) ANSWERED.shift();
+    /** HUG has answered it, or never will: the page's stream brings `streamed` patches, Infinity when nobody can say. */
+    function answered(asked, streamed) {
+        if (asked.of === null) asked.of = streamed;
+        forgetTheDone();
     }
 
-    /** The question an answer names, as it was asked. */
+    /** The question a patch names that has just come by the stream. */
     function questionOf(correlationId) {
-        return ASKED.concat(ANSWERED).filter(function (asked) { return asked.id === correlationId; })[0]
-            || { askedIn: null, askedBy: null, form: null };
+        var asked = ASKED.filter(function (one) { return one.id === correlationId; })[0] || askedElsewhere();
+        asked.came++;
+        forgetTheDone();
+        return asked;
     }
 
-    function overtakenByReset(correlationId) {
-        var asked = questionOf(correlationId);
+    function forgetTheDone() {
+        ASKED = ASKED.filter(function (asked) { return asked.of === null || asked.came < asked.of; });
+        var overdue = ASKED.filter(function (asked) { return asked.of !== null; });
+        if (overdue.length > OVERDUE_LIMIT) ASKED.splice(ASKED.indexOf(overdue[0]), 1);
+    }
+
+    function overtakenByReset(asked) {
         return asked.form !== null && asked.resets !== resetsOf(asked.form);
     }
 
@@ -2646,11 +2654,11 @@ import { withCsrf, mount, envelope, hug } from 'platform-ui/core';
         if (patch === null) {
             return;
         }
-        if (overtakenByReset(parsed.correlationId)) return;
+        var question = questionOf(parsed.correlationId);
+        if (overtakenByReset(question)) return;
         var pseudoCaptured = componentInstanceId !== null
             ? { instanceId: componentInstanceId, source: 'sse-canonical' }
             : { source: 'sse-canonical' };
-        var question = questionOf(parsed.correlationId);
         pseudoCaptured.askedIn = question.askedIn;
         pseudoCaptured.askedBy = question.askedBy;
         applyOnePatchForSse(patch, pseudoCaptured, 0);

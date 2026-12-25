@@ -129,7 +129,8 @@ const told = (page: Page) => page.evaluate(() => (window as unknown as { told: s
 const HUG = '**/__semitexa_hug';
 type Question = { semanticEvent?: string; correlationId?: string; payload?: { value?: unknown } };
 type Patch = { op: string; target: { instance: string; part?: string; name?: string }; value?: string; attribute?: string };
-type Answer = { status?: number; json: { patches?: Patch[] } & Record<string, unknown> };
+/** With status 0 it is lost on its way, with 502 a gateway answers for it. The page's stream has the patches of a `late` one only then. */
+type Answer = { status?: number; late?: Promise<void>; json: { patches?: Patch[] } & Record<string, unknown> };
 /** How patches come: with the answer, or, to a page that has a stream, as frames of it that name the question. */
 const WAYS = ['on the page\'s stream', 'in the answer itself'] as const;
 
@@ -144,11 +145,16 @@ async function answer(page: Page, asks: (question: Question) => Promise<Answer |
     }
     await page.route(HUG, async (route) => {
         const question = (route.request().postDataJSON() ?? {}) as Question;
-        const said = await asks(question);
-        if (said === null) return route.continue();
+        const answered = await asks(question);
+        if (answered === null) return route.continue();
+        const { late, ...said } = answered;
         if (way === 'in the answer itself') return route.fulfill(said);
         const frames = (said.json.patches ?? []).map((patch) => JSON.stringify({ _type: 'ui.patch', componentInstanceId: patch.target.instance, correlationId: question.correlationId, patch }));
-        waiting.push(...frames.map((frame) => `event: ui.patch\ndata: ${frame}\n\n`));
+        const bring = () => { waiting.push(...frames.map((frame) => `event: ui.patch\ndata: ${frame}\n\n`)); };
+        if (late) void late.then(bring);
+        else bring();
+        if (said.status === 0) return route.abort();
+        if (said.status === 502) return route.fulfill({ status: 502, body: 'Bad gateway' });
 
         return route.fulfill({ ...said, json: { ...said.json, patches: [], streamedPatchCount: frames.length } });
     });
@@ -751,31 +757,67 @@ test.describe('platform.form says whether it holds changes nobody saved', () => 
         });
     }
 
-    test('a form the page starts anew while a submit is on its way holds what is changed from then on', async ({ page }) => {
-        const { form, input, save } = parts(await open(page, 'area', { asks: true }));
-        const target = { instance: await instance(form) };
-        let answerNow = () => {};
-        const slow = new Promise<void>((done) => { answerNow = done; });
-        await answer(page, async ({ semanticEvent }) => {
-            if (semanticEvent === 'test.page.click') return patches({ op: 'reset', target: { ...target, part: 'form' } });
-            if (semanticEvent !== 'platform.form.submit') return patches();
-            await slow;
+    for (const what of ['starts it anew', 'saves it']) {
+        test(`what is changed after another part of the page ${what} was not in a submit on its way`, async ({ page }) => {
+            const { form, input, save } = parts(await open(page, 'area', { asks: true }));
+            const target = { instance: await instance(form) };
+            const accepted: Patch = { op: 'dispatch', target, value: 'ui-form:accepted' };
+            let answerNow = () => {};
+            const slow = new Promise<void>((done) => { answerNow = done; });
+            await answer(page, async ({ semanticEvent }) => {
+                if (semanticEvent === 'test.page.click') return patches(what === 'saves it' ? accepted : { op: 'reset', target: { ...target, part: 'form' } });
+                if (semanticEvent !== 'platform.form.submit') return patches();
+                await slow;
 
-            return patches({ op: 'dispatch', target, value: 'ui-form:accepted' });
-        }, 'on the page\'s stream');
-        await input('summary').fill('Text');
-        await save.click();
-        await expect(input('summary')).toHaveJSProperty('readOnly', true);
-        await page.locator('#load').click();
-        await expect(input('summary')).toHaveValue('');
-        await input('terms').check();
-        answerNow();
-        await expect(form).not.toHaveAttribute('aria-busy');
-        await settled(page);
-        await expect(form).toHaveAttribute('data-ui-form-dirty', '');
-        await input('terms').uncheck();
-        await expect(form).not.toHaveAttribute('data-ui-form-dirty');
-    });
+                return patches(accepted);
+            }, 'on the page\'s stream');
+            await input('summary').fill('Text');
+            await save.click();
+            await expect(input('summary')).toHaveJSProperty('readOnly', true);
+            await page.locator('#load').click();
+            await expect(form).not.toHaveAttribute('data-ui-form-dirty');
+            await expect(input('summary')).toHaveValue(what === 'saves it' ? 'Text' : '');
+            await input('terms').check();
+            answerNow();
+            await expect(form).not.toHaveAttribute('aria-busy');
+            await settled(page);
+            await expect(form).toHaveAttribute('data-ui-form-dirty', '');
+            await input('terms').uncheck();
+            await expect(form).not.toHaveAttribute('data-ui-form-dirty');
+        });
+    }
+
+    for (const [after, status] of [['sixty others were answered', 200], ['its own answer was lost', 0], ['a gateway answered for it', 502]] as const) {
+        test(`a patch by the page's stream answers what was asked, also when ${after}`, async ({ page }) => {
+            const area = await open(page, 'section beside', { which: 'lifecycle' });
+            const { form, field, input } = parts(area);
+            const email = { instance: await instance(field('newsletter_email')) };
+            const other = area.locator('#section [data-ui-field-name]').first();
+            const word = other.locator('[data-ui-patch-target="validation-message"]');
+            const theirs = { instance: await instance(other), name: 'validation-message' };
+            let come = () => {};
+            const late = new Promise<void>((done) => { come = done; });
+            let answers = 0;
+            await answer(page, ({ payload }) => payload?.value === 'Ada@Example.test'
+                ? { ...patches({ op: 'setText', target: { ...email, name: 'validation-message' }, value: 'Read' }, { op: 'setValue', target: { ...email, part: 'input' }, value: 'ada@example.test' }), status, late }
+                : patches({ op: 'setText', target: theirs, value: `Read ${++answers}` }), 'on the page\'s stream');
+            const askTheOther = (times: number) => other.locator('[data-ui-part="input"]').evaluate((el, times) => {
+                for (let i = 0; i < times; i++) el.dispatchEvent(new Event('change', { bubbles: true }));
+            }, times);
+            await input('newsletter_email').fill('Ada@Example.test');
+            await input('newsletter_email').blur();
+            for (const read of [20, 40, 60]) {
+                await askTheOther(20);
+                await expect(word).toHaveText(`Read ${read}`);
+            }
+            come();
+            // The next answer opens the stream, and that brings what is late as well.
+            await askTheOther(1);
+            await expect(input('newsletter_email')).toHaveValue('ada@example.test');
+            await settled(page);
+            await expect(form).toHaveAttribute('data-ui-form-dirty', '');
+        });
+    }
 
     test('what one field fills in another while a submit is on its way was not sent', async ({ page }) => {
         const { form, field, input, save, reset } = parts(await open(page, 'area', { labels: { reset: 'Undo' } }));
@@ -853,16 +895,18 @@ test.describe('platform.form says whether it holds changes nobody saved', () => 
         const target = { instance: await instance(form) };
         let answerNow = () => {};
         const slow = new Promise<void>((done) => { answerNow = done; });
+        const accepted = patches({ op: 'dispatch', target, value: 'ui-form:accepted' });
         let others = 0;
         await answer(page, async ({ semanticEvent }) => {
-            if (semanticEvent !== 'platform.form.submit') {
-                others++;
+            if (semanticEvent === 'platform.form.submit') {
+                await slow;
 
-                return patches();
+                return accepted;
             }
-            await slow;
+            others++;
 
-            return patches({ op: 'dispatch', target, value: 'ui-form:accepted' });
+            // Announced, and never there.
+            return { ...accepted, late: new Promise(() => {}) };
         }, 'on the page\'s stream');
         await input('summary').fill('First');
         await save.click();
