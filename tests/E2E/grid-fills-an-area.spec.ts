@@ -29,13 +29,16 @@ const CONTRACT = {
 };
 const ROLES = [{ value: '', label: '(any)' }, { value: 'owner', label: 'Owner' }, { value: 'editor', label: 'Editor' }];
 
+/** A frame with a whole page of a live feed. */
+const whole = (data: typeof PEOPLE) => ({ _type: 'ui.collection.data', data, meta: { key: 'id', pagination: { mode: 'page', page: 1, perPage: 25, total: PEOPLE.length, pageCount: 6, hasNext: true, hasPrevious: false } } });
+
 type Around = 'area' | 'heading' | 'wrapper with a heading' | 'second grid' | 'second grid in a wrapper' | 'another component' | 'an area in another component' | 'no area';
-type Feed = { rows?: number; by?: 'page' | 'cursor'; fails?: boolean };
+type Feed = { rows?: number; by?: 'page' | 'cursor'; fails?: boolean; live?: boolean };
 
 /** The page with its grid as the content of `<div id="around">`, `height` high, answered by `feed`. */
-async function open(page: Page, around: Around, height = 560, { rows = PEOPLE.length, by = 'page', fails = false }: Feed = {}): Promise<Locator> {
+async function open(page: Page, around: Around, height = 560, { rows = PEOPLE.length, by = 'page', fails = false, live = false }: Feed = {}): Promise<Locator> {
     await page.route('**/ui-playground/components/grid/feed**', (route) => {
-        if (route.request().method() === 'OPTIONS') return route.fulfill({ json: CONTRACT });
+        if (route.request().method() === 'OPTIONS') return route.fulfill({ json: live ? { ...CONTRACT, modes: ['plain', 'sse'] } : CONTRACT });
         if (fails) return route.fulfill({ status: 500, json: {} });
         const asked = new URL(route.request().url()).searchParams;
         const perPage = Number(asked.get('perPage') ?? 25);
@@ -54,6 +57,18 @@ async function open(page: Page, around: Around, height = 560, { rows = PEOPLE.le
             },
         });
     });
+    // A live feed: the page's stream is in the test's hands, tell() is what the server sends on it.
+    if (live) await page.addInitScript((first) => {
+        const stream = {
+            subscribe: (_feed: object, _view: object, onFrame: (frame: object) => void) => {
+                (window as unknown as { tell: object }).tell = onFrame;
+                setTimeout(() => onFrame(first));
+
+                return { degraded: false, subscriptionId: 'sse_test', view() {}, unsubscribe() {} };
+            },
+        };
+        (window as unknown as { SemitexaUi: object }).SemitexaUi = Object.defineProperty({}, 'sse', { get: () => stream, set() {} });
+    }, whole(PEOPLE.slice(0, 25)));
     await page.addInitScript(({ around, height }) => {
         new MutationObserver((_, watch) => {
             const grid = document.querySelector('[data-ui-grid-v2]');
@@ -196,7 +211,8 @@ test.describe('platform.grid fills an area', () => {
             await expect.poll(() => scrolled(area), what).toBe(0);
         }
 
-        await ask(page, area, () => area.locator('[data-ui-grid-v2]').evaluate((el) => (el as unknown as { __uiGridV2: { pull(): void } }).__uiGridV2.pull()));
+        const again = () => area.locator('[data-ui-grid-v2]').evaluate((el) => (el as unknown as { __uiGridV2: { pull(): void } }).__uiGridV2.pull());
+        await ask(page, area, again);
         expect(await scrolled(area), 'the same view, read again').toBe(240);
 
         // A slow answer: whoever scrolls the rows still there meanwhile gets the new ones from the first.
@@ -216,12 +232,30 @@ test.describe('platform.grid fills an area', () => {
         // One that takes every row away leaves nothing to come back to.
         const empty = (route: Route) => route.fulfill({ json: { data: [], meta: { pagination: { mode: 'page', page: 1, perPage: 25, total: 0, pageCount: 1 } } } });
         await page.route('**/grid/feed**', empty);
-        await area.locator('[data-ui-grid-v2]').evaluate((el) => (el as unknown as { __uiGridV2: { pull(): void } }).__uiGridV2.pull());
+        await ask(page, area, again);
         await expect(rows(area)).toBeHidden();
         await page.unroute('**/grid/feed**', empty);
-        await area.locator('[data-ui-grid-sort-field="email"]').evaluate((el: HTMLElement) => el.click());
+        await again();
         await expect(rows(area)).toBeVisible();
         expect(await scrolled(area), 'rows after none').toBe(0);
+    });
+
+    test('what changes meanwhile in the page there was does not pass for the one asked for', async ({ page }) => {
+        const area = await open(page, 'area', 560, { live: true });
+        const tell = (frame: object) => page.evaluate((said) => (window as unknown as { tell(frame: object): void }).tell(said), frame);
+        const [first] = PEOPLE;
+        await scrollRows(area, 240);
+        await area.locator('[data-ui-grid-sort-field="email"]').click();
+        expect(await scrolled(area), 'at once').toBe(0);
+
+        await scrollRows(area, 240);
+        await tell({ _type: 'ui.collection.patch', patch: { key: 'id', upsert: [{ ...first, name: 'Renamed' }], remove: [], order: PEOPLE.slice(0, 25).map(({ id }) => id) } });
+        await expect(area.locator('[data-ui-grid-row-id="p1"]')).toContainText('Renamed');
+        expect(await scrolled(area), 'a row changed').toBe(240);
+
+        await tell(whole(PEOPLE.slice(-25).reverse()));
+        await expect(area.locator('[data-ui-grid-row-id]').first()).toHaveAttribute('data-ui-grid-row-id', 'p137');
+        expect(await scrolled(area), 'the page asked for').toBe(0);
     });
 
     test('so is another page of a feed that has no page numbers', async ({ page }) => {

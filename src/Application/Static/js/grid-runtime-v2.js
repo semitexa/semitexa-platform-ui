@@ -973,7 +973,12 @@ import { withCsrf, openFeedChannel, mount, wordsOf as wordsIn } from 'platform-u
                 if (!row) { refresh(); return; }
                 rows.push(row);
             }
+            // It changes the page there was. Another one asked for meanwhile comes whole, and is
+            // still to be read from its first row.
+            var asked = state.fromFirstRow;
+            state.fromFirstRow = false;
             onDataEnvelope({ data: rows, meta: frame.meta || base.meta });
+            state.fromFirstRow = asked;
         }
 
         // The current view as a plain params object (q/sort/filter/perPage/page/
