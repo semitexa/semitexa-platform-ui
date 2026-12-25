@@ -1,0 +1,73 @@
+/*
+ * An area filled by what stands in it: an element that says `ui-fill`, such as the page of a window.
+ * It has three zones, from edge to edge: a top and a bottom that stay, and a middle, all that scrolls.
+ *
+ * Which is which a component says itself: `ui-zones` on its root, and `ui-zone` with "top", "middle"
+ * or "bottom" on the parts right in it. The area knows nothing else about it, and outside of one the
+ * words do nothing: the component is a part of a page that scrolls.
+ *
+ * `--fill-height` on the area is how high it is; without it, as high as its parent. What else is
+ * there, a heading say, stays above or under the component. An area too low for all of it scrolls
+ * whole.
+ *
+ * The component stands right in the area, or right in the one element that is all of it (a page's
+ * wrapper with a heading and dialogs). Two side by side, both shown, or one deeper in the page, are
+ * parts of a page. A component that looks different in an area asks for the container `ui-zones`.
+ */
+@layer platform-ui.primitives {
+    [ui-fill]:has(> [ui-zones], > :only-child > [ui-zones]):not(:has(
+        > [ui-zones]:not([hidden]) ~ [ui-zones]:not([hidden]),
+        > :only-child > [ui-zones]:not([hidden]) ~ [ui-zones]:not([hidden])
+    )) {
+        display: flex;
+        flex-direction: column;
+        height: var(--fill-height, 100%);
+        padding: 0;
+        overflow: auto;
+        /* On paper all of it is there. */
+        @media print { height: auto; overflow: visible; }
+
+        & > :only-child:has(> [ui-zones]) {
+            display: flex;
+            flex-direction: column;
+            flex: 1 0 auto;
+        }
+
+        /* A heading or a notice beside it keeps off the edges its zones go to: at the sides, and the
+           first and the last thing seen there above and below. */
+        &, & > :only-child:has(> [ui-zones]) {
+            & > :not([ui-zones], :has(> [ui-zones]), dialog, [popover]) {
+                margin-inline: var(--ui-space-4);
+                &:not(:not(meta, script, dialog, [popover]) ~ *) { margin-block-start: var(--ui-space-4); }
+                &:not(:has(~ :not(meta, script, dialog, [popover]))) { margin-block-end: var(--ui-space-4); }
+            }
+        }
+
+        & > [ui-zones], & > :only-child > [ui-zones] {
+            container: ui-zones / inline-size;
+            display: flex;
+            flex-direction: column;
+            flex: 1 0 auto;
+            gap: 0;
+
+            & > [ui-zone] { border-width: 0; border-radius: 0; }
+            & > :is([ui-zone="top"], [ui-zone="bottom"]) {
+                background: var(--ui-surface-panel);
+                &:not([sx-padding]) { padding: var(--ui-space-2) var(--ui-space-3); }
+            }
+            & > [ui-zone="top"] { border-block-end: 1px solid var(--ui-border-subtle); }
+            /* The bottom stays there while the middle is not drawn yet. */
+            & > [ui-zone="bottom"] { margin-block-start: auto; border-block-start: 1px solid var(--ui-border-subtle); }
+            /* All that is left, and never so little that nothing is seen of it. A height of 0 to grow
+               from, not `flex: 1 1 0`: a bundle's minifier makes it 0%, which in a column of no set
+               height is everything there is to scroll. */
+            & > [ui-zone="middle"] {
+                flex: 1 1 auto;
+                height: 0;
+                min-height: 12rem;
+                overflow: auto;
+                @media print { height: auto; overflow: visible; }
+            }
+        }
+    }
+}

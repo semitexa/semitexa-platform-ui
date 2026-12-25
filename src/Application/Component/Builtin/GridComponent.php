@@ -30,6 +30,9 @@ use Semitexa\Ssr\Attribute\AsComponent;
  *
  *     {{ component('platform.grid', { endpoint: '/admin/leads/feed', gridId: 'leads' }) }}
  *
+ * One grid right in an element that says `ui-fill` fills it: the filters stay at its top, the pages at
+ * its bottom, and only the rows scroll (css/zones.css). Anywhere else it is a part of the page.
+ *
  * Server actions — row, bulk (on a selection) and header — are `serverActions`
  * run by the #[AsGridAction] named in `actionHandler`; both are signed into the
  * grid, and onAction() lets through only an action the grid was rendered with,

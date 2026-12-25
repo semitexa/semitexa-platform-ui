@@ -7,6 +7,15 @@ next release tag. This file is machine-read by `update:changelog` and the OS
 
 ## Unreleased
 
+### Added
+- `platform.grid` fills an area you give it. Put one grid right in an element that says `ui-fill`: its
+  filters stay at the top, its pages at the bottom, and only the rows scroll, under a header that
+  stays. The area is as high as its parent, or as `--fill-height` on it says. Where it is as narrow
+  as a phone the search stays and a button opens the other filters. Without `ui-fill` a grid is as it
+  was.
+- Your own markup can fill such an area too: `ui-zones` on its root, `ui-zone="top"`, `"middle"` and
+  `"bottom"` on the parts right in it, and `asset_require('platform-ui:css:zones')`.
+
 ### Changed
 - `platform.calendar` and `platform.date-field` speak the language of the page: their words come
   from `platform-ui.calendar.*` and `platform-ui.date_field.*` (English and Ukrainian are shipped),
