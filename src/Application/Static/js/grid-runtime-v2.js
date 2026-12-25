@@ -383,6 +383,7 @@ import { withCsrf, openFeedChannel, mount, wordsOf as wordsIn } from 'platform-u
             restorePage: null,    // ?<ns>-page from the URL, applied once the mode is known
             pulling: false,
             pullAgain: false,     // a refresh landed while a pull was in flight
+            fromFirstRow: false,  // another view was asked for and its rows are not here yet
             recovered: false,     // one-shot guard for invalid_pagination auto-recovery
             // --- One Way Phase 4: SSE transport state -------------------
             transport: null,      // 'sse' | 'pull' — decided in start(); sse→pull without a KISS session
@@ -428,6 +429,15 @@ import { withCsrf, openFeedChannel, mount, wordsOf as wordsIn } from 'platform-u
 
         // ---- skeleton -------------------------------------------------
         var refs = buildSkeleton();
+        // Where the grid fills an area (css/zones.css) the rows scroll, so the keyboard has to reach
+        // them. That may begin or end while the page is open: a grid beside it is hidden or shown.
+        var filling = new ResizeObserver(function () {
+            var fills = getComputedStyle(root).containerName === 'ui-zones';
+            [['tabindex', '0'], ['role', 'region'], ['aria-label', word('rows', 'Rows')]].forEach(function (says) {
+                if (fills) refs.scroll.setAttribute(says[0], says[1]); else refs.scroll.removeAttribute(says[0]);
+            });
+        });
+        filling.observe(root);
         if (refs.search) refs.search.value = state.q;
         Object.keys(refs.filterInputs || {}).forEach(function (field) {
             refs.filterInputs[field].value = state.filters[field].value;
@@ -618,12 +628,6 @@ import { withCsrf, openFeedChannel, mount, wordsOf as wordsIn } from 'platform-u
             r.paginationText = el('p', { 'data-ui-grid-pagination-text': '', 'ui-text': 'muted', style: 'margin:0;font-size:0.8125rem;' });
 
             var panel = el('div', { 'data-ui-grid-scroll': '', 'sx-surface': 'panel', 'sx-radius': 'md', style: 'overflow:auto;' });
-            if (getComputedStyle(root).containerName === 'ui-zones') {
-                // It fills an area (css/zones.css): the rows scroll, so the keyboard has to reach them.
-                panel.setAttribute('tabindex', '0');
-                panel.setAttribute('role', 'region');
-                panel.setAttribute('aria-label', word('rows', 'Rows'));
-            }
             r.scroll = panel;
             var table = el('table', { style: 'width:100%;border-collapse:collapse;' });
             var thead = el('thead', null);
@@ -795,7 +799,14 @@ import { withCsrf, openFeedChannel, mount, wordsOf as wordsIn } from 'platform-u
             state.cursorTrail = [''];
             state.cursorIndex = 0;
             state.nextCursor = '';
+            fromFirstRow();
+        }
+
+        // Another view is read from its first row: at once, and once more when its rows are here,
+        // for whoever scrolled the ones before them meanwhile.
+        function fromFirstRow() {
             refs.scroll.scrollTop = 0;
+            state.fromFirstRow = true;
         }
 
         function toggleSort(field) {
@@ -1299,7 +1310,9 @@ import { withCsrf, openFeedChannel, mount, wordsOf as wordsIn } from 'platform-u
             } else {
                 refs.empty.setAttribute('hidden', '');
                 refs.tableWrap.removeAttribute('hidden');
+                if (state.fromFirstRow) refs.scroll.scrollTop = 0;
             }
+            state.fromFirstRow = false;
             root.setAttribute('data-ui-grid-v2-state', 'ready');
 
             if (state.restorePage && state.mode === 'page') {
@@ -1557,7 +1570,7 @@ import { withCsrf, openFeedChannel, mount, wordsOf as wordsIn } from 'platform-u
                 if (state.cursorIndex === 0) return;
                 state.cursorIndex -= 1;
                 state.cursor = state.cursorTrail[state.cursorIndex];
-                refs.scroll.scrollTop = 0;
+                fromFirstRow();
                 refresh();
             });
             nav.appendChild(prev);
@@ -1573,7 +1586,7 @@ import { withCsrf, openFeedChannel, mount, wordsOf as wordsIn } from 'platform-u
                 state.cursorTrail = state.cursorTrail.slice(0, state.cursorIndex);
                 state.cursorTrail.push(state.nextCursor);
                 state.cursor = state.nextCursor;
-                refs.scroll.scrollTop = 0;
+                fromFirstRow();
                 refresh();
             });
             nav.appendChild(next);
@@ -1582,7 +1595,7 @@ import { withCsrf, openFeedChannel, mount, wordsOf as wordsIn } from 'platform-u
         function goToPage(pageNumber) {
             if (pageNumber < 1) return;
             state.page = pageNumber;
-            refs.scroll.scrollTop = 0;
+            fromFirstRow();
             refresh();
         }
 
@@ -1591,6 +1604,7 @@ import { withCsrf, openFeedChannel, mount, wordsOf as wordsIn } from 'platform-u
         // stream + pending reconnect timer.
         function destroy() {
             document.removeEventListener('semitexa:ui-event:failed', onActionFailed);
+            filling.disconnect();
             if (channel) {
                 channel.close();
                 channel = null;

@@ -199,6 +199,20 @@ test.describe('platform.grid fills an area', () => {
         await ask(page, area, () => area.locator('[data-ui-grid-v2]').evaluate((el) => (el as unknown as { __uiGridV2: { pull(): void } }).__uiGridV2.pull()));
         expect(await scrolled(area), 'the same view, read again').toBe(240);
 
+        // A slow answer: whoever scrolls the rows still there meanwhile gets the new ones from the first.
+        let answer = () => {};
+        const slow = async (route: Route) => { await new Promise<void>((resolve) => { answer = resolve; }); await route.fallback(); };
+        await page.route('**/grid/feed**', slow);
+        const asked = page.waitForRequest('**/grid/feed**');
+        await area.locator('[data-ui-grid-sort-field="email"]').click();
+        await asked;
+        expect(await scrolled(area), 'at once').toBe(0);
+        await scrollRows(area, 240);
+        answer();
+        await expect(area.locator('[data-ui-grid-v2]')).toHaveAttribute('data-ui-grid-v2-state', 'ready');
+        expect(await scrolled(area), 'when they are here').toBe(0);
+        await page.unroute('**/grid/feed**', slow);
+
         // One that takes every row away leaves nothing to come back to.
         const empty = (route: Route) => route.fulfill({ json: { data: [], meta: { pagination: { mode: 'page', page: 1, perPage: 25, total: 0, pageCount: 1 } } } });
         await page.route('**/grid/feed**', empty);
@@ -226,11 +240,12 @@ test.describe('platform.grid fills an area', () => {
         const role = area.locator('[data-ui-grid-filter="role"]');
         const apply = area.locator('[data-ui-grid-form] button[type="submit"]');
         const button = area.locator('[data-ui-grid-filters-toggle]');
+        const clear = area.locator('[data-ui-grid-clear]');
 
         await expect(button).toHaveText('Filters');
         await expect(button).toHaveAttribute('aria-expanded', 'false');
         await expect(search).toBeVisible();
-        for (const hidden of [role, apply, area.locator('[data-ui-grid-pages]')]) await expect(hidden).toBeHidden();
+        for (const hidden of [role, apply, clear, area.locator('[data-ui-grid-pages]')]) await expect(hidden).toBeHidden();
         expect(await at(area)).toMatchObject({ filters: 0, end: 700, areaScrolls: false });
         expect((await at(area)).room, 'the rows have most of a phone').toBeGreaterThan(450);
 
@@ -251,6 +266,14 @@ test.describe('platform.grid fills an area', () => {
         await page.keyboard.press('Enter');
         await expect(role).toBeHidden();
         await expect(search).toBeFocused();
+
+        // What is on can be taken off without opening them, from a button in the same row.
+        const [box, beside] = [(await clear.boundingBox())!, (await button.boundingBox())!];
+        expect(Math.round(box.y)).toBe(Math.round(beside.y));
+        await clear.click();
+        await expect(button).toHaveText('Filters');
+        await expect(search).toHaveValue('');
+        await expect(clear).toBeHidden();
     });
 
     for (const width of [320, 390]) {
@@ -329,11 +352,23 @@ test.describe('platform.grid fills an area', () => {
             return [y, y + height].map(Math.round);
         };
 
+        // Its rows are a stop of the keyboard with a name while it fills the area, and only then.
+        const stop = async (grid: Locator, name: string | null) => {
+            for (const [attribute, value] of [['tabindex', '0'], ['role', 'region'], ['aria-label', 'Rows']]) {
+                const its = () => rows(grid).getAttribute(attribute);
+                await expect.poll(its, attribute).toBe(name === null ? null : value);
+            }
+        };
+
+        for (const grid of [first, second]) await stop(grid, null);
         await first.evaluate((el) => { el.hidden = true; });
         expect(await edges(second)).toEqual([0, 560]);
+        await stop(second, 'Rows');
         await first.evaluate((el) => { el.hidden = false; });
+        await stop(second, null);
         await second.evaluate((el) => { el.hidden = true; });
         expect(await edges(first)).toEqual([0, 560]);
+        await stop(first, 'Rows');
     });
 
     test('an area too low for its bars and a few rows scrolls whole', async ({ page }) => {

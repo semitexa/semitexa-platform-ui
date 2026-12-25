@@ -44,7 +44,10 @@
             & [data-ui-grid-form]:has(> [data-ui-grid-filters-toggle]) {
                 & > label:has(> [data-ui-grid-search]) { min-width: 0 !important; flex: 1 1 10rem !important; }
                 & > :not(label:has(> [data-ui-grid-search]), [data-ui-grid-filters-toggle]) { flex: 1 1 10rem; }
-                &:not([data-ui-grid-filters-open]) > :not(label:has(> [data-ui-grid-search]), [data-ui-grid-filters-toggle]) { display: none; }
+                &:not([data-ui-grid-filters-open]) {
+                    & > :not(label:has(> [data-ui-grid-search]), [data-ui-grid-filters-toggle], [data-ui-grid-clear]) { display: none; }
+                    & > [data-ui-grid-clear] { flex: 0 0 auto; }
+                }
                 & > fieldset[data-ui-grid-filter-range] { flex-basis: 100%; }
                 & [data-ui-grid-range] { flex: 1 1 0; min-width: 0; }
             }
