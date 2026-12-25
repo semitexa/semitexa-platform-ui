@@ -5,7 +5,7 @@ Changes to `semitexa/platform-ui` that a consuming application can notice. Secti
 next release tag. This file is machine-read by `update:changelog` and the OS
 "What's new" surface — keep entries short and operator-facing.
 
-## Unreleased
+## 2026.12.25.0702 — 2026-12-25
 
 ### Added
 - `platform.grid` fills an area you give it. Put one grid right in an element that says `ui-fill`: its

@@ -15,7 +15,7 @@
         "semitexa/cache": ">=2026.11.10.0849 || dev-master",
         "semitexa/core": ">=2026.12.10.1734 || dev-master",
         "semitexa/llm": ">=2026.12.10.1734 || dev-master",
-        "semitexa/ssr": ">=2026.11.06.0513 || dev-master",
+        "semitexa/ssr": ">=2026.12.25.0702 || dev-master",
         "semitexa/theme": ">=2026.10.14.0919 || dev-master",
         "symfony/console": "^7.0",
         "semitexa/prompt": "*",
@@ -40,7 +40,7 @@
             "floors": {
                 "semitexa/cache": "2026.11.10.0849",
                 "semitexa/core": "2026.12.10.1734",
-                "semitexa/ssr": "next",
+                "semitexa/ssr": "2026.12.25.0702",
                 "semitexa/llm": "2026.12.10.1734",
                 "semitexa/theme": "2026.10.14.0919",
                 "semitexa/platform-user": "2026.10.29.1052",
