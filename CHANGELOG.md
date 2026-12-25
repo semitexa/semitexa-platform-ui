@@ -5,7 +5,7 @@ Changes to `semitexa/platform-ui` that a consuming application can notice. Secti
 next release tag. This file is machine-read by `update:changelog` and the OS
 "What's new" surface — keep entries short and operator-facing.
 
-## Unreleased
+## 2026.12.25.2139 — 2026-12-25
 
 ### Added
 - `platform.form` fills an area too. Alone in an element that says `ui-fill`, but for headings and
