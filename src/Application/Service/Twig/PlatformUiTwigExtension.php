@@ -22,6 +22,7 @@ use Semitexa\PlatformUi\Application\Service\Validation\UiFormSubmitConfigParser;
 use Semitexa\PlatformUi\Application\Service\Validation\UiFormSubmitDefinitionExtractor;
 use Semitexa\PlatformUi\Domain\Exception\UiFormSubmitActionException;
 use Semitexa\PlatformUi\Application\Service\Primitive\PrimitiveRenderer;
+use Semitexa\PlatformUi\Application\Service\Refresh\UiRefreshFinisher;
 use Semitexa\PlatformUi\Domain\Exception\UiComponentRegistryException;
 use Semitexa\Ssr\Application\Service\Extension\TwigExtensionRegistry;
 use Semitexa\Ssr\Attribute\AsTwigExtension;
@@ -278,7 +279,7 @@ final class PlatformUiTwigExtension
         );
 
         /**
-         * ui_event_manifest(instanceId, ttlSeconds = null)
+         * ui_event_manifest(instanceId, ttlSeconds = null, eventConfig = {}, dp = null, renew = null)
          *
          * Builds the signed UI event manifest for the component currently
          * being rendered and serialises it as a `<script type="application/json"
@@ -290,6 +291,10 @@ final class PlatformUiTwigExtension
          * no #[UiOn] declarations, so the future runtime can rely on the
          * tag's presence as a "component is event-aware" marker.
          *
+         * Once its contexts expire a component is drawn again from its props. `renew: true` is
+         * for one they do not draw, the browser having filled it: its events are signed again
+         * instead, and it stays as it is. One with content in its slots needs not say it.
+         *
          * Returns a Markup so Twig does not double-escape the JSON.
          */
         TwigExtensionRegistry::registerFunction(
@@ -300,6 +305,7 @@ final class PlatformUiTwigExtension
                 ?int $ttlSeconds = null,
                 array $eventConfig = [],
                 ?string $dp = null,
+                ?bool $renew = null,
             ): Markup {
                 if ($instanceId === '') {
                     throw new UiComponentRegistryException(
@@ -337,6 +343,8 @@ final class PlatformUiTwigExtension
                 // implementing UiPartDataProviderInterface is folded
                 // into every signed ctx so the dispatcher can resolve the read-side data
                 // provider (filter / sort / paging) without trusting a client class name.
+                /** @var array<string, mixed> $props a component is given its props by name */
+                $props = is_array($context['_props'] ?? null) ? $context['_props'] : [];
                 $manifest = (new UiEventManifestBuilder())->build(
                     metadata: $metadata,
                     instanceId: $instanceId,
@@ -345,12 +353,10 @@ final class PlatformUiTwigExtension
                     subscriberChannelId: UiSseSessionState::current(),
                     dataProviderClass: $dp,
                     externalBindings: UiComponentRegistry::externalBindingsFor($metadata->name),
-                    props: is_array($context['_props'] ?? null) ? $context['_props'] : [],
+                    props: $props,
                 );
 
-                $html = $manifest->toScriptHtml();
-
-                return new Markup($html, 'UTF-8');
+                return new Markup($manifest->toScriptHtml($renew ?? UiRefreshFinisher::hasSlotContent($context['_slots'] ?? null)), 'UTF-8');
             },
             ['needs_context' => true, 'is_safe' => ['html']],
         );

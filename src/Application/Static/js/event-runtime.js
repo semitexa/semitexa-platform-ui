@@ -1099,7 +1099,9 @@ import { withCsrf, mount, envelope, hug } from 'platform-ui/core';
     // The component's root carries a refresh token (`data-ui-refresh`, signed
     // for a day): sent through HUG like any event, it answers with the
     // component drawn again — a morph, so fresh contexts — and the action goes
-    // once more with its new context. Once only: a second expiry, a missing
+    // once more with its new context. One that its props alone do not draw (a
+    // form with its fields, a grid with its rows) gets its manifest signed
+    // again instead, and is left as it is. Once only: a second expiry, a missing
     // token or a refused redraw marks the component stale with a reload.
     var CONTEXT_EXPIRED = 'Signed context expired.';
 
@@ -1562,6 +1564,12 @@ import { withCsrf, mount, envelope, hug } from 'platform-ui/core';
             // A script (an event manifest) is swapped whole, so it is a new
             // node the runtime scans — never edited in place.
             from.replaceWith(to.cloneNode(true));
+            return;
+        }
+        // An upload is the visitor's as well: its ticket, the name of its file,
+        // one on its way. Only the context to send the next one with is new.
+        if (morphKeepsValues && from.hasAttribute('data-ui-upload-root') && to.hasAttribute('data-ui-upload-root')) {
+            syncAttributes(from.querySelector('input[type="file"]'), to.querySelector('input[type="file"]'));
             return;
         }
         syncAttributes(from, to);

@@ -8,10 +8,11 @@ use Semitexa\PlatformUi\Domain\Model\Component\UiComponentMetadata;
 
 /**
  * Opt-in counterpart of {@see UiInteractionAuthorizerInterface} for a
- * component drawn again from its refresh token (a page whose event contexts
+ * component that gives in its refresh token (a page whose event contexts
  * expired). A bound authorizer that also implements this is asked before the
- * redraw; one that does not leaves the redraw to the token's own checks — the
- * same session, tenant and signed-in subject it was drawn for.
+ * component is drawn again, or its events signed again; one that does not
+ * leaves both to the token's own checks — the same session, tenant and
+ * signed-in subject it was drawn for.
  */
 interface UiRefreshAuthorizerInterface
 {

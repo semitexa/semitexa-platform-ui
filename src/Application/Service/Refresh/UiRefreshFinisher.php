@@ -7,11 +7,14 @@ namespace Semitexa\PlatformUi\Application\Service\Refresh;
 use Semitexa\PlatformUi\Application\Service\Access\UiPermissions;
 use Semitexa\PlatformUi\Application\Service\Component\UiComponentRegistry;
 use Semitexa\PlatformUi\Application\Service\Event\UiEventManifestBuilder;
+use Semitexa\PlatformUi\Application\Service\Event\UiLostProps;
 use Semitexa\PlatformUi\Application\Service\Event\UiRefreshAuthorizerInterface;
 use Semitexa\PlatformUi\Application\Service\State\UiComponentStates;
 use Semitexa\PlatformUi\Application\Service\Island\UiIslandInterface;
+use Semitexa\PlatformUi\Application\Service\Submit\UiFormSubmitLifecycle;
 use Semitexa\PlatformUi\Domain\Exception\UiInteractionForbiddenException;
 use Semitexa\PlatformUi\Domain\Exception\UiInteractionNotFoundException;
+use Semitexa\PlatformUi\Domain\Exception\UiInteractionUnprocessableException;
 use Semitexa\PlatformUi\Domain\Model\Event\UiInteractionResult;
 use Semitexa\PlatformUi\Domain\Model\Event\UiResponsePatch;
 use Semitexa\Ssr\Application\Service\Component\ComponentRenderFinisherInterface;
@@ -32,15 +35,36 @@ use Semitexa\Ssr\Application\Service\UiEvent\UiSseSessionState;
  * answers with the component drawn again — fresh event contexts included — as
  * a morph, and the runtime retries the click once.
  *
- * The token can only redraw what this visitor was already shown: the same
+ * Its props alone do not draw every component: a form has its fields in a
+ * slot, the browser fills a grid with rows. Drawn again they came back empty,
+ * and the form's retried submit, with no field left to check or to send, was
+ * accepted. The event manifest of such a component says `data-ui-renew`, and
+ * its token carries what its events were signed with instead (`ev`): the
+ * answer is the manifest signed again, and nothing else on the page changes.
+ * What the visitor may do is asked when an event runs, as for any other.
+ *
+ * The page and the server that answers may be of two releases. The two tokens
+ * go by names of their own ({@see self::DRAW}, {@see self::SIGN}), so a server
+ * that knows only the first refuses the second; and a component that says
+ * `data-ui-renew` is not drawn for a page that still asks for it. Refused, the
+ * page keeps what stands in it and says that it is out of date.
+ *
+ * Either token gives back only what this visitor was already given: the same
  * component with the same props, for the same session (SignedContext binds it)
- * and the same signed-in subject. It carries no part or event, so it can never
- * stand in for an event context. Islands keep their own live token.
+ * and the same signed-in subject. It is no event's context (it carries no part
+ * or event of its own), so it can never stand in for one. Islands keep their
+ * own live token.
  */
 final class UiRefreshFinisher implements ComponentRenderFinisherInterface
 {
     /** A page left open all day can still be clicked. */
     public const TOKEN_TTL_SECONDS = 86400;
+
+    /** The claim that names the component of a token: it is drawn again. */
+    public const DRAW = 'rf';
+
+    /** The same, and its events are signed again. */
+    public const SIGN = 'rn';
 
     public function finish(string $componentName, string $componentClass, string $instanceId, array $props, string $html): string
     {
@@ -51,22 +75,18 @@ final class UiRefreshFinisher implements ComponentRenderFinisherInterface
         ) {
             return $html;
         }
-        // State the server keeps (#[UiState], or props too large to ride a
-        // context) never goes into the page: such a component asks for a
-        // reload instead. So does one drawn outside a visitor's session — its
-        // token would be bound to no one.
-        if (($componentClass !== '' && UiComponentStates::propertiesOf($componentClass) !== []) || !self::boundToASession()) {
+        // Drawn outside a visitor's session: its token would be bound to no one.
+        if (!self::boundToASession()) {
             return $html;
         }
-        unset($props['instanceId']);
-        $signable = $props === [] ? [] : UiEventManifestBuilder::signableProps($props, UiComponentStates::INLINE_LIMIT_BYTES);
-        if ($signable === null) {
-            // Objects, a list, or too large: it works until its contexts
-            // expire, then the runtime asks for a reload.
+        $renewed = self::signedWith($componentName, $instanceId, $html);
+        $what = $renewed ?? self::drawnWith($componentClass, $props);
+        if ($what === null || $what === []) {
             return $html;
         }
 
-        $claims = ['rf' => $componentName, 'i' => $instanceId, 'pr' => $signable, 'who' => UiPermissions::subjectId()];
+        $kind = $renewed === null ? self::DRAW : self::SIGN;
+        $claims = [$kind => $componentName, 'i' => $instanceId, 'who' => UiPermissions::subjectId()] + $what;
         $pageSession = UiSseSessionState::current();
         if ($pageSession !== null) {
             $claims['sub'] = $pageSession;
@@ -77,17 +97,36 @@ final class UiRefreshFinisher implements ComponentRenderFinisherInterface
     }
 
     /**
+     * Whether something stands in the slots of a component, which its props do not draw.
+     *
+     * @param mixed $slots the `_slots` of its render context
+     */
+    public static function hasSlotContent(mixed $slots): bool
+    {
+        foreach (is_array($slots) ? $slots : [] as $content) {
+            if (is_string($content) || $content instanceof \Stringable) {
+                $content = trim((string) $content);
+            }
+            if (!in_array($content, ['', null, []], true)) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /**
      * Answer a refresh token sent through HUG: the component drawn again with
-     * the props it was drawn with, as a morph of the same instance. Refused
-     * once the visitor is no longer who it was drawn for — a page signed out
-     * (or in) since must be reloaded instead.
+     * the props it was drawn with, as a morph of the same instance, or its
+     * manifest signed again. Refused once the visitor is no longer who it was
+     * drawn for — a page signed out (or in) since must be reloaded instead.
      *
      * @param array<string, mixed> $claims verified refresh claims
      * @param (\Closure(string, array<string, mixed>): string)|null $render draws in the page's KISS session
      */
     public static function redraw(array $claims, ?\Closure $render, ?UiRefreshAuthorizerInterface $authorizer = null): UiInteractionResult
     {
-        $componentName = is_string($claims['rf'] ?? null) ? $claims['rf'] : '';
+        $componentName = $claims[self::SIGN] ?? $claims[self::DRAW] ?? null;
         $instanceId = is_string($claims['i'] ?? null) ? $claims['i'] : '';
         if ($instanceId === '' || ($claims['who'] ?? null) !== UiPermissions::subjectId()) {
             throw new UiInteractionForbiddenException(
@@ -95,13 +134,15 @@ final class UiRefreshFinisher implements ComponentRenderFinisherInterface
                 'The component was drawn for another visitor; reload the page.',
             );
         }
-        $metadata = UiComponentRegistry::get($componentName);
-        if ($render === null || $metadata === null) {
+        $events = isset($claims[self::SIGN]) ? (array) ($claims['ev'] ?? []) : null;
+        $metadata = is_string($componentName) ? UiComponentRegistry::get($componentName) : null;
+        if ($metadata === null || ($render === null && $events === null)) {
             throw new UiInteractionNotFoundException(
                 'unknown_component',
                 'Signed component identity does not match any registered Platform UI component.',
             );
         }
+        $claims = UiComponentStates::intoClaims($claims, $instanceId);
         /** @var array<string, mixed> $props signed by the finisher as a map */
         $props = is_array($claims['pr'] ?? null) ? $claims['pr'] : [];
         if ($authorizer !== null && !$authorizer->authorizeRefresh($metadata, $instanceId, $props)) {
@@ -110,10 +151,81 @@ final class UiRefreshFinisher implements ComponentRenderFinisherInterface
                 'Authorization policy denied drawing this component again; reload the page.',
             );
         }
+        if ($events !== null) {
+            /** @var array<string, array<string, mixed>> $events */
+            $manifest = (new UiEventManifestBuilder())->rebuild(
+                $metadata,
+                $instanceId,
+                $claims,
+                array_map(UiFormSubmitLifecycle::withFreshToken(...), $events),
+                is_int($claims['ttl'] ?? null) ? $claims['ttl'] : null,
+            );
 
-        return UiInteractionResult::patch([
-            UiResponsePatch::morph($instanceId, $render($componentName, ['instanceId' => $instanceId] + $props)),
-        ]);
+            return UiInteractionResult::patch([
+                UiResponsePatch::replace($instanceId, $manifest->toScriptHtml(), null, 'event-manifest'),
+            ]);
+        }
+
+        $drawn = $render($componentName, ['instanceId' => $instanceId] + $props);
+        if (self::signedWith($metadata->name, $instanceId, $drawn) !== null) {
+            // The page is of a release that did not know: what stands in it would be gone.
+            throw new UiInteractionUnprocessableException('state_expired', 'This view has expired. Reload the page.');
+        }
+
+        return UiInteractionResult::patch([UiResponsePatch::morph($instanceId, $drawn)]);
+    }
+
+    /**
+     * What the component is drawn again with, or null when it cannot or must not be: it works until its
+     * contexts expire, then the runtime asks for a reload.
+     *
+     * @param array<array-key, mixed> $props
+     * @return array{pr: array<string, mixed>}|null
+     */
+    private static function drawnWith(string $componentClass, array $props): ?array
+    {
+        // State the server keeps (#[UiState], or props too large to ride a
+        // context) never goes into the page. Nor do objects or a list.
+        if ($componentClass !== '' && UiComponentStates::propertiesOf($componentClass) !== []) {
+            return null;
+        }
+        unset($props['instanceId']);
+        $signable = $props === [] ? [] : UiEventManifestBuilder::signableProps($props, UiComponentStates::INLINE_LIMIT_BYTES);
+
+        return $signable === null ? null : ['pr' => $signable];
+    }
+
+    /**
+     * What this instance's events were signed with, read back from the contexts of a manifest that
+     * says `data-ui-renew`: the config of each, how long they live and what they all carry. Null
+     * when none says so, empty when nothing in it was signed for this instance: what stands in a
+     * slot can look like a manifest, but not carry the instance's own contexts.
+     *
+     * @return array<string, mixed>|null
+     */
+    private static function signedWith(string $componentName, string $instanceId, string $html): ?array
+    {
+        $manifest = 'data-ui-event-manifest="' . preg_quote(htmlspecialchars($instanceId, ENT_QUOTES), '~') . '" data-ui-renew';
+        if (preg_match_all('~' . $manifest . '[^>]*>(.*?)</script>~s', $html, $manifests) < 1) {
+            return null;
+        }
+        preg_match_all('/"ctx":"([^"]+)"/', implode('', $manifests[1]), $contexts);
+        $config = $common = [];
+        foreach ($contexts[1] as $context) {
+            $claims = SignedContext::verify($context) ?? [];
+            if (($claims['c'] ?? null) !== $componentName || ($claims['i'] ?? null) !== $instanceId) {
+                continue;
+            }
+            if (is_array($claims['cfg'] ?? null) && is_string($claims['p'] ?? null) && is_string($claims['e'] ?? null)) {
+                $config[$claims['p'] . '.' . $claims['e']] = $claims['cfg'];
+            }
+            $common = array_intersect_key($claims, ['sub' => 1, 'dp' => 1, 'pr' => 1, 'st' => 1, UiLostProps::CLAIM => 1]);
+            if (is_int($claims['exp'] ?? null) && is_int($claims['iat'] ?? null)) {
+                $common['ttl'] = $claims['exp'] - $claims['iat'];
+            }
+        }
+
+        return $common === [] ? [] : ['ev' => $config] + $common;
     }
 
     private static function boundToASession(): bool

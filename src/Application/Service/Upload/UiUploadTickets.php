@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Semitexa\PlatformUi\Application\Service\Upload;
 
 use Semitexa\Core\Environment;
+use Semitexa\PlatformUi\Application\Service\Refresh\UiRefreshFinisher;
 use Semitexa\PlatformUi\Domain\Model\Event\UiFormSubmitActionContext;
 use Semitexa\Ssr\Application\Service\UiEvent\SignedContext;
 
@@ -31,6 +32,11 @@ final class UiUploadTickets
     }
 
     /**
+     * Good for as long as the page's events can be signed again: a file is
+     * often the last thing chosen in a form that took a while to fill. It
+     * grants no more than one of these files per upload, within the limits of
+     * {@see PlatformUiHugUploadReceiver}.
+     *
      * @param list<string> $types allowed MIME types; `image/*` style wildcards allowed
      */
     public static function context(string $componentName, string $instanceId, string $field, array $types, int $maxBytes = self::DEFAULT_MAX_BYTES): string
@@ -62,7 +68,7 @@ final class UiUploadTickets
             'fn' => $field,
             'mx' => max(1, $maxBytes),
             'ty' => array_values($types),
-        ]);
+        ], UiRefreshFinisher::TOKEN_TTL_SECONDS);
     }
 
     /** @param array<string, mixed> $context the verified upload context */

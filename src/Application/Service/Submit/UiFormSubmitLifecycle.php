@@ -6,7 +6,6 @@ namespace Semitexa\PlatformUi\Application\Service\Submit;
 
 use Semitexa\PlatformUi\Application\Service\Component\UiComponentRegistry;
 use Semitexa\PlatformUi\Application\Service\Event\UiEventManifestBuilder;
-use Semitexa\PlatformUi\Application\Service\Event\UiLostProps;
 use Semitexa\PlatformUi\Domain\Exception\UiInteractionUnprocessableException;
 use Semitexa\PlatformUi\Domain\Model\Event\UiFieldValidationResult;
 use Semitexa\PlatformUi\Domain\Model\Event\UiFormSubmitActionResult;
@@ -86,21 +85,27 @@ final class UiFormSubmitLifecycle
         if (!is_array($event->config['s'] ?? null) || $metadata === null) {
             return null;
         }
-        $handle = UiFormSubmitCsrfTokenStore::getActive()->issue(self::REARM_TOKEN_TTL);
-        $config = ['s' => ['k' => $handle->id, 't' => $handle->raw]] + $event->config;
-        $claims = $event->claims;
-        $manifest = (new UiEventManifestBuilder())->build(
-            metadata: $metadata,
-            instanceId: $event->instanceId,
-            eventConfig: [$event->partName . '.' . $event->eventName => $config],
-            subscriberChannelId: is_string($claims['sub'] ?? null) ? $claims['sub'] : null,
-            dataProviderClass: is_string($claims['dp'] ?? null) ? $claims['dp'] : null,
-            externalBindings: UiComponentRegistry::externalBindingsFor($metadata->name),
-            props: $event->props(),
-            lostProps: is_array($claims[UiLostProps::CLAIM] ?? null) ? $claims[UiLostProps::CLAIM] : [],
-        );
+        $config = [$event->partName . '.' . $event->eventName => self::withFreshToken($event->config)];
+        $manifest = (new UiEventManifestBuilder())->rebuild($metadata, $event->instanceId, $event->claims, $config);
 
         return UiResponsePatch::replace($event->instanceId, $manifest->toScriptHtml(), null, 'event-manifest');
+    }
+
+    /**
+     * An event's signed config with a one-time token nobody has spent; one
+     * without a token (no `s`) is given back as it is.
+     *
+     * @param array<string, mixed> $config
+     * @return array<string, mixed>
+     */
+    public static function withFreshToken(array $config): array
+    {
+        if (!is_array($config['s'] ?? null)) {
+            return $config;
+        }
+        $handle = UiFormSubmitCsrfTokenStore::getActive()->issue(self::REARM_TOKEN_TTL);
+
+        return ['s' => ['k' => $handle->id, 't' => $handle->raw]] + $config;
     }
 
     /**

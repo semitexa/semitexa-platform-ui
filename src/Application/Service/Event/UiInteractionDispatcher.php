@@ -220,9 +220,9 @@ final class UiInteractionDispatcher
             );
         }
 
-        // A refresh token (UiRefreshFinisher) asks for its component drawn
-        // again; it names no part or event, so it never reaches a handler.
-        if (isset($claims['rf'])) {
+        // A refresh token (UiRefreshFinisher) asks for its component drawn, or its events
+        // signed, again; it names no part or event, so it never reaches a handler.
+        if (isset($claims[UiRefreshFinisher::DRAW]) || isset($claims[UiRefreshFinisher::SIGN])) {
             $render = $this->componentRenderer === null ? null : function (string $name, array $props) use ($claims): string {
                 /** @var array<string, mixed> $props */
                 return $this->renderAsPage($name, $props, $claims);

@@ -90,6 +90,9 @@ final class UiEventManifestBuilderTest extends TestCase
         $plain = SignedContext::verify($kept->entries[0]->signedContext);
         self::assertSame(['title' => 'Orders'], $plain['pr'] ?? null);
         self::assertArrayNotHasKey('pl', $plain);
+
+        $none = SignedContext::verify($this->builder->build($metadata, 'uci_lost_0004')->entries[0]->signedContext);
+        self::assertSame(['uci_lost_0004', false, false], [$none['i'] ?? null, isset($none['pr']), isset($none['pl'])], 'without props there is nothing to carry, nor lost');
     }
 
     #[Test]
@@ -97,7 +100,7 @@ final class UiEventManifestBuilderTest extends TestCase
     {
         $metadata = $this->factory->fromClass(FieldComponent::class);
 
-        $rearmed = $this->builder->build($metadata, 'uci_lost_0003', lostProps: ['rows']);
+        $rearmed = $this->builder->rebuild($metadata, 'uci_lost_0003', ['pl' => ['rows']], []);
 
         self::assertSame(['rows'], SignedContext::verify($rearmed->entries[0]->signedContext)['pl'] ?? null);
     }

@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Semitexa\PlatformUi\Application\Service\Event;
 
+use Semitexa\PlatformUi\Application\Service\Component\UiComponentRegistry;
 use Semitexa\PlatformUi\Application\Service\State\UiComponentStates;
 use Semitexa\PlatformUi\Domain\Contract\UiPartDataProviderInterface;
 use Semitexa\PlatformUi\Domain\Exception\UiComponentRegistryException;
@@ -105,7 +106,7 @@ final class UiEventManifestBuilder
      *        binding source: the registry already enforces no-collision
      *        across the two sources, so the rendered manifest never
      *        emits two entries for the same (part, event).
-     * @param list<string> $lostProps names of props an earlier context could not keep
+     * @param array<string, mixed> $props what the instance is rendered with
      */
     public function build(
         UiComponentMetadata $metadata,
@@ -116,25 +117,51 @@ final class UiEventManifestBuilder
         ?string $dataProviderClass = null,
         array $externalBindings = [],
         array $props = [],
-        array $lostProps = [],
     ): UiEventManifest {
+        $bound = self::boundTo($instanceId, $subscriberChannelId, $dataProviderClass);
+
+        // The props this instance was rendered with ride its signed context, so
+        // a handler can ask for a re-render (`UiResponsePatch::rerender()`)
+        // and the server reproduces the instance without trusting the browser.
+        // Only a small, JSON-plain set: anything else leaves `pr` out, and the
+        // names of what is lost ride instead, so a re-render can say so.
+        // Kept on the server instead when the component has #[UiState] or the
+        // props are too large to copy into every context: the contexts then
+        // carry the state's key (`st`), and the dispatcher loads it.
+        $stateKey = UiComponentStates::persist($metadata->class, $instanceId, $props);
+        $ofProps = match (true) {
+            $stateKey !== null => ['st' => $stateKey],
+            ($signable = self::signableProps($props)) !== null => ['pr' => $signable],
+            default => array_filter([UiLostProps::CLAIM => UiLostProps::namesOf($props)]),
+        };
+
+        return self::sign($metadata, $instanceId, $ttlSeconds, $eventConfig, $externalBindings, $bound + $ofProps);
+    }
+
+    /**
+     * The KISS session and the data provider as claims of every context, once both are what they
+     * must be.
+     *
+     * @return array{sub?: string, dp?: string}
+     */
+    private static function boundTo(string $instanceId, ?string $subscriberChannelId, ?string $dataProviderClass): array
+    {
         if ($instanceId === '') {
             throw new UiComponentRegistryException(
                 'UiEventManifestBuilder requires a non-empty instance id.',
             );
         }
 
-        $normalisedSub = null;
+        $bound = [];
         if ($subscriberChannelId !== null && $subscriberChannelId !== '') {
             if (preg_match(self::SUBSCRIBER_CHANNEL_ID_PATTERN, $subscriberChannelId) !== 1) {
                 throw new UiComponentRegistryException(
                     'UiEventManifestBuilder subscriberChannelId must match [A-Za-z0-9][A-Za-z0-9_-]{0,127}.',
                 );
             }
-            $normalisedSub = $subscriberChannelId;
+            $bound['sub'] = $subscriberChannelId;
         }
 
-        $normalisedDp = null;
         if ($dataProviderClass !== null && $dataProviderClass !== '') {
             if (!class_exists($dataProviderClass) && !interface_exists($dataProviderClass)) {
                 throw new UiComponentRegistryException(sprintf(
@@ -152,25 +179,28 @@ final class UiEventManifestBuilder
                     DataProviderInterface::class,
                 ));
             }
-            $normalisedDp = $dataProviderClass;
+            $bound['dp'] = $dataProviderClass;
         }
 
-        // The props this instance was rendered with ride its signed context, so
-        // a handler can ask for a re-render (`UiResponsePatch::rerender()`)
-        // and the server reproduces the instance without trusting the browser.
-        // Only a small, JSON-plain set: anything else leaves `pr` out, and the
-        // names of what is lost ride instead, so a re-render can say so.
-        // Kept on the server instead when the component has #[UiState] or the
-        // props are too large to copy into every context: the contexts then
-        // carry the state's key (`st`), and the dispatcher loads it.
-        $stateKey = UiComponentStates::persist($metadata->class, $instanceId, $props);
-        $normalisedProps = $stateKey === null ? self::signableProps($props) : null;
-        // A manifest rebuilt from a context (a form's rearm) has no props to look at: what
-        // was lost stays lost, so the names are carried over.
-        if ($lostProps === [] && $stateKey === null && $normalisedProps === null) {
-            $lostProps = UiLostProps::namesOf($props);
-        }
+        return $bound;
+    }
 
+    /**
+     * Signs each bound event of the instance, and saves nothing.
+     *
+     * @param array<string, array<string, mixed>> $eventConfig as in {@see self::build()}
+     * @param list<UiExternalHandlerMetadata> $externalBindings
+     * @param array<string, mixed> $common the claims every context carries beside its part, event
+     *        and config
+     */
+    private static function sign(
+        UiComponentMetadata $metadata,
+        string $instanceId,
+        ?int $ttlSeconds,
+        array $eventConfig,
+        array $externalBindings,
+        array $common,
+    ): UiEventManifest {
         $entries = [];
         foreach ($metadata->events as $event) {
             $claims = [
@@ -188,25 +218,7 @@ final class UiEventManifestBuilder
                 $claims['cfg'] = $eventConfig[$configKey];
             }
 
-            if ($normalisedSub !== null) {
-                $claims['sub'] = $normalisedSub;
-            }
-
-            if ($normalisedDp !== null) {
-                $claims['dp'] = $normalisedDp;
-            }
-
-            if ($normalisedProps !== null) {
-                $claims['pr'] = $normalisedProps;
-            }
-            if ($lostProps !== []) {
-                $claims[UiLostProps::CLAIM] = $lostProps;
-            }
-            if ($stateKey !== null) {
-                $claims['st'] = $stateKey;
-            }
-
-            $blob = SignedContext::sign($claims, $ttlSeconds);
+            $blob = SignedContext::sign($claims + $common, $ttlSeconds);
 
             $entries[] = new UiEventManifestEntry(
                 part: $event->partName,
@@ -231,25 +243,7 @@ final class UiEventManifestBuilder
                 $claims['cfg'] = $eventConfig[$configKey];
             }
 
-            if ($normalisedSub !== null) {
-                $claims['sub'] = $normalisedSub;
-            }
-
-            if ($normalisedDp !== null) {
-                $claims['dp'] = $normalisedDp;
-            }
-
-            if ($normalisedProps !== null) {
-                $claims['pr'] = $normalisedProps;
-            }
-            if ($lostProps !== []) {
-                $claims[UiLostProps::CLAIM] = $lostProps;
-            }
-            if ($stateKey !== null) {
-                $claims['st'] = $stateKey;
-            }
-
-            $blob = SignedContext::sign($claims, $ttlSeconds);
+            $blob = SignedContext::sign($claims + $common, $ttlSeconds);
 
             $entries[] = new UiEventManifestEntry(
                 part: $external->partName,
@@ -264,6 +258,30 @@ final class UiEventManifestBuilder
             instanceId: $instanceId,
             entries: $entries,
         );
+    }
+
+    /**
+     * The manifest of a rendered instance signed again, from the claims of a
+     * verified context: the same instance, KISS session and data provider, and
+     * of its props what that context carried, as it is. It only signs: what the
+     * server keeps in their place is the renderer's to save and an event's to
+     * change, and one handled since may have. For a form armed for its next
+     * submit, and for a component whose contexts expired.
+     *
+     * @param array<string, mixed> $claims
+     * @param array<string, array<string, mixed>> $eventConfig as in {@see self::build()}
+     */
+    public function rebuild(UiComponentMetadata $metadata, string $instanceId, array $claims, array $eventConfig, ?int $ttlSeconds = null): UiEventManifest
+    {
+        $bound = self::boundTo(
+            $instanceId,
+            is_string($claims['sub'] ?? null) ? $claims['sub'] : null,
+            is_string($claims['dp'] ?? null) ? $claims['dp'] : null,
+        );
+        // A state already read stands in the claims as props, beside its key.
+        $ofProps = array_intersect_key($claims, isset($claims['st']) ? ['st' => 1] : ['pr' => 1, UiLostProps::CLAIM => 1]);
+
+        return self::sign($metadata, $instanceId, $ttlSeconds, $eventConfig, UiComponentRegistry::externalBindingsFor($metadata->name), $bound + $ofProps);
     }
 
     /** Upper bound for the signed props, JSON-encoded. */
