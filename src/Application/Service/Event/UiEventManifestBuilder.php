@@ -106,7 +106,11 @@ final class UiEventManifestBuilder
      *        binding source: the registry already enforces no-collision
      *        across the two sources, so the rendered manifest never
      *        emits two entries for the same (part, event).
+     * @param array<string, mixed> $props what the instance is rendered with
      * @param list<string> $lostProps names of props an earlier context could not keep
+     * @param string|null $stateKey the state these props were read from, when the server keeps it
+     *        already: the contexts name it again and nothing is saved. $props is then only what
+     *        was read, and an event handled since may have saved newer.
      */
     public function build(
         UiComponentMetadata $metadata,
@@ -118,6 +122,7 @@ final class UiEventManifestBuilder
         array $externalBindings = [],
         array $props = [],
         array $lostProps = [],
+        ?string $stateKey = null,
     ): UiEventManifest {
         if ($instanceId === '') {
             throw new UiComponentRegistryException(
@@ -164,7 +169,7 @@ final class UiEventManifestBuilder
         // Kept on the server instead when the component has #[UiState] or the
         // props are too large to copy into every context: the contexts then
         // carry the state's key (`st`), and the dispatcher loads it.
-        $stateKey = UiComponentStates::persist($metadata->class, $instanceId, $props);
+        $stateKey ??= UiComponentStates::persist($metadata->class, $instanceId, $props);
         $normalisedProps = $stateKey === null ? self::signableProps($props) : null;
         // A manifest rebuilt from a context (a form's rearm) has no props to look at: what
         // was lost stays lost, so the names are carried over.
@@ -270,14 +275,17 @@ final class UiEventManifestBuilder
     /**
      * The manifest of a rendered instance signed again, from the claims of a
      * verified context: the same instance, KISS session, data provider and
-     * props. For a form armed for its next submit, and for a component whose
-     * contexts expired.
+     * props, or the state kept in their place, which is left as it is. For a
+     * form armed for its next submit, and for a component whose contexts expired.
      *
      * @param array<string, mixed> $claims
      * @param array<string, array<string, mixed>> $eventConfig as in {@see self::build()}
      */
     public function rebuild(UiComponentMetadata $metadata, string $instanceId, array $claims, array $eventConfig, ?int $ttlSeconds = null): UiEventManifest
     {
+        /** @var array<string, mixed> $props signed, or kept, as a map */
+        $props = is_array($claims['pr'] ?? null) ? $claims['pr'] : [];
+
         return $this->build(
             metadata: $metadata,
             instanceId: $instanceId,
@@ -286,8 +294,9 @@ final class UiEventManifestBuilder
             subscriberChannelId: is_string($claims['sub'] ?? null) ? $claims['sub'] : null,
             dataProviderClass: is_string($claims['dp'] ?? null) ? $claims['dp'] : null,
             externalBindings: UiComponentRegistry::externalBindingsFor($metadata->name),
-            props: is_array($claims['pr'] ?? null) ? $claims['pr'] : [],
+            props: $props,
             lostProps: is_array($claims[UiLostProps::CLAIM] ?? null) ? array_values(array_filter($claims[UiLostProps::CLAIM], is_string(...))) : [],
+            stateKey: is_string($claims['st'] ?? null) ? $claims['st'] : null,
         );
     }
 

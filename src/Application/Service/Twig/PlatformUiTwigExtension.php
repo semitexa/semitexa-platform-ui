@@ -343,6 +343,8 @@ final class PlatformUiTwigExtension
                 // implementing UiPartDataProviderInterface is folded
                 // into every signed ctx so the dispatcher can resolve the read-side data
                 // provider (filter / sort / paging) without trusting a client class name.
+                /** @var array<string, mixed> $props a component is given its props by name */
+                $props = is_array($context['_props'] ?? null) ? $context['_props'] : [];
                 $manifest = (new UiEventManifestBuilder())->build(
                     metadata: $metadata,
                     instanceId: $instanceId,
@@ -351,7 +353,7 @@ final class PlatformUiTwigExtension
                     subscriberChannelId: UiSseSessionState::current(),
                     dataProviderClass: $dp,
                     externalBindings: UiComponentRegistry::externalBindingsFor($metadata->name),
-                    props: is_array($context['_props'] ?? null) ? $context['_props'] : [],
+                    props: $props,
                 );
 
                 return new Markup($manifest->toScriptHtml($renew ?? UiRefreshFinisher::hasSlotContent($context['_slots'] ?? null)), 'UTF-8');

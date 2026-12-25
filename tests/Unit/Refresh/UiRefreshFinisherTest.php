@@ -10,6 +10,7 @@ use PHPUnit\Framework\TestCase;
 use Semitexa\PlatformUi\Application\Service\Component\UiComponentMetadataFactory;
 use Semitexa\PlatformUi\Application\Service\Component\UiComponentRegistry;
 use Semitexa\PlatformUi\Application\Service\Event\UiEventManifestBuilder;
+use Semitexa\PlatformUi\Application\Service\Event\UiRefreshAuthorizerInterface;
 use Semitexa\PlatformUi\Application\Service\Primitive\Builtin\ButtonPrimitive;
 use Semitexa\PlatformUi\Application\Service\Refresh\UiRefreshFinisher;
 use Semitexa\PlatformUi\Application\Service\State\UiComponentStates;
@@ -19,10 +20,12 @@ use Semitexa\PlatformUi\Attribute\UiOn;
 use Semitexa\PlatformUi\Attribute\UiPart;
 use Semitexa\PlatformUi\Domain\Contract\UiPartDataProviderInterface;
 use Semitexa\PlatformUi\Domain\Exception\UiInteractionUnprocessableException;
+use Semitexa\PlatformUi\Domain\Model\Component\UiComponentMetadata;
 use Semitexa\PlatformUi\Domain\Model\Component\UiExternalHandlerMetadata;
 use Semitexa\PlatformUi\Domain\Model\Component\UiPartContext;
 use Semitexa\PlatformUi\Domain\Model\Event\UiInteractionEvent;
 use Semitexa\PlatformUi\Domain\Model\Event\UiResponsePatch;
+use Semitexa\PlatformUi\Tests\Support\KeptStatics;
 use Semitexa\PlatformUi\Tests\Support\MemoryStateStore;
 use Semitexa\Ssr\Application\Service\UiEvent\SignedContext;
 use Semitexa\Ssr\Application\Service\UiEvent\SignedContextBinding;
@@ -46,7 +49,7 @@ final class UiRefreshFinisherTest extends TestCase
     private ?string $previousEnv = null;
     /** @var array{session: mixed, t: string}|null */
     private ?array $previousBinding = null;
-    private mixed $previousCatalog = null;
+    private KeptStatics $statics;
 
     protected function setUp(): void
     {
@@ -59,10 +62,7 @@ final class UiRefreshFinisherTest extends TestCase
         $this->previousBinding = SignedContextBinding::snapshot();
         SignedContextBinding::bind('session-A', 'default');
 
-        // A fresh registry, not reset(): reset() empties the shared one in place.
-        $catalog = new \ReflectionProperty(UiComponentRegistry::class, 'catalog');
-        $this->previousCatalog = $catalog->getValue();
-        $catalog->setValue(null, null);
+        $this->statics = KeptStatics::of(UiComponentRegistry::class, UiComponentStates::class, UiFormSubmitCsrfTokenStore::class);
         $factory = new UiComponentMetadataFactory();
         UiComponentRegistry::register($factory->fromClass(RefreshButtonFixture::class));
         UiComponentRegistry::register($factory->fromClass(RefreshStatefulFixture::class));
@@ -70,9 +70,7 @@ final class UiRefreshFinisherTest extends TestCase
 
     protected function tearDown(): void
     {
-        (new \ReflectionProperty(UiComponentRegistry::class, 'catalog'))->setValue(null, $this->previousCatalog);
-        UiFormSubmitCsrfTokenStore::reset();
-        UiComponentStates::use(null);
+        $this->statics->putBack();
         SignedContextBinding::restore($this->previousBinding);
         putenv($this->previousSecret === null ? 'APP_SECRET' : 'APP_SECRET=' . $this->previousSecret);
         putenv($this->previousEnv === null ? 'APP_ENV' : 'APP_ENV=' . $this->previousEnv);
@@ -156,6 +154,54 @@ final class UiRefreshFinisherTest extends TestCase
         $store->items = [];
         $this->expectExceptionObject(new UiInteractionUnprocessableException('state_expired', 'This view has expired. Reload the page.'));
         UiRefreshFinisher::redraw($token, null);
+    }
+
+    /** The state is read first, for the authorizer to be told of it; an event may save newer before the answer. */
+    #[Test]
+    public function what_is_saved_while_the_events_are_signed_again_stays(): void
+    {
+        $store = new MemoryStateStore();
+        UiComponentStates::use($store);
+        $token = $this->token($this->manifest(renew: true, props: ['rows' => str_repeat('r', 2000)]));
+        $key = (string) $token['st'];
+        $meanwhile = new class(static fn () => $store->put($key, ['rows' => 'newer'], 60)) implements UiRefreshAuthorizerInterface {
+            public function __construct(private readonly \Closure $save)
+            {
+            }
+
+            public function authorizeRefresh(UiComponentMetadata $component, string $instanceId, array $props): bool
+            {
+                ($this->save)();
+
+                return true;
+            }
+        };
+
+        $signed = $this->contexts((string) UiRefreshFinisher::redraw($token, null, $meanwhile)->patches[0]->value);
+
+        self::assertSame([$key, $key], array_column($signed, 'st'));
+        self::assertSame([$key => ['rows' => 'newer']], $store->items);
+    }
+
+    /** Else the page's token would name one state and its events another, which outlives it. */
+    #[Test]
+    public function a_new_secret_leaves_the_state_under_the_key_the_page_was_given(): void
+    {
+        $store = new MemoryStateStore();
+        UiComponentStates::use($store);
+        $token = $this->token($this->manifest(renew: true, props: ['rows' => str_repeat('r', 2000)]));
+        $kept = $store->items;
+        $previous = getenv('APP_SECRET_PREVIOUS');
+        putenv('APP_SECRET=platform-ui-new-secret');
+        putenv('APP_SECRET_PREVIOUS=platform-ui-test-secret');
+        try {
+            $signed = $this->contexts((string) UiRefreshFinisher::redraw($token, null)->patches[0]->value);
+        } finally {
+            putenv($previous === false ? 'APP_SECRET_PREVIOUS' : 'APP_SECRET_PREVIOUS=' . $previous);
+        }
+
+        self::assertSame([$token['st'], $token['st']], array_column($signed, 'st'));
+        self::assertSame($kept, $store->items);
     }
 
     /** Content in a slot comes before the component's own manifest, and may look like one. */

@@ -15,6 +15,7 @@ use Semitexa\PlatformUi\Application\Service\Event\AllowAllUiInteractionAuthorize
 use Semitexa\PlatformUi\Application\Service\Event\UiInteractionAuthorizerInterface;
 use Semitexa\PlatformUi\Application\Service\Event\UiRefreshAuthorizerInterface;
 use Semitexa\PlatformUi\Application\Service\Refresh\UiRefreshFinisher;
+use Semitexa\PlatformUi\Application\Service\State\UiComponentStates;
 use Semitexa\PlatformUi\Application\Service\Submit\CacheBackedUiFormSubmitSecurityPolicy;
 use Semitexa\PlatformUi\Application\Service\Submit\InMemoryUiFormSubmitCsrfTokenStore;
 use Semitexa\PlatformUi\Application\Service\Submit\UiFormSubmitActionInterface;
@@ -29,7 +30,10 @@ use Semitexa\PlatformUi\Domain\Model\Event\UiFormSubmitActionContext;
 use Semitexa\PlatformUi\Domain\Model\Event\UiFormSubmitActionResult;
 use Semitexa\PlatformUi\Domain\Model\Event\UiInteractionEvent;
 use Semitexa\PlatformUi\Tests\Support\HugDispatch;
+use Semitexa\PlatformUi\Tests\Support\KeptStatics;
+use Semitexa\PlatformUi\Tests\Support\MemoryStateStore;
 use Semitexa\Ssr\Application\Service\Extension\TwigExtensionRegistry;
+use Semitexa\Ssr\Application\Service\UiEvent\SignedContext;
 use Semitexa\Ssr\Application\Service\UiEvent\SignedContextBinding;
 
 /**
@@ -47,8 +51,7 @@ final class ExpiredFormTest extends TestCase
     private string|false $previousEnv = false;
     /** @var array{session: mixed, t: string}|null */
     private ?array $previousBinding = null;
-    /** @var array<string, mixed>|null the Twig functions as they were */
-    private ?array $previousFunctions = null;
+    private KeptStatics $statics;
 
     protected function setUp(): void
     {
@@ -58,24 +61,25 @@ final class ExpiredFormTest extends TestCase
         putenv('APP_ENV=dev');
         $this->previousBinding = SignedContextBinding::snapshot();
         SignedContextBinding::bind('session-A', 'default');
-        UiComponentRegistry::reset();
+        $this->statics = KeptStatics::of(
+            UiComponentRegistry::class,
+            UiComponentStates::class,
+            UiFormSubmitActionRegistry::class,
+            UiFormSubmitCsrfTokenStore::class,
+            UiFormSubmitSecurityPolicy::class,
+            UiPermissions::class,
+            TwigExtensionRegistry::class,
+            ExpiredFormAction::class,
+        );
         UiComponentRegistry::register((new UiComponentMetadataFactory())->fromClass(FormComponent::class));
         UiFormSubmitSecurityPolicy::setActive(new CacheBackedUiFormSubmitSecurityPolicy());
         UiFormSubmitCsrfTokenStore::setActive(new InMemoryUiFormSubmitCsrfTokenStore());
         UiFormSubmitActionRegistry::setDiscovered([ExpiredFormAction::NAME => new ExpiredFormAction()]);
-        ExpiredFormAction::$got = [];
     }
 
     protected function tearDown(): void
     {
-        if ($this->previousFunctions !== null) {
-            (new \ReflectionProperty($this->catalog(), 'functions'))->setValue($this->catalog(), $this->previousFunctions);
-        }
-        UiPermissions::reset();
-        UiComponentRegistry::reset();
-        UiFormSubmitActionRegistry::reset();
-        UiFormSubmitSecurityPolicy::reset();
-        UiFormSubmitCsrfTokenStore::reset();
+        $this->statics->putBack();
         SignedContextBinding::restore($this->previousBinding);
         putenv($this->previousSecret === false ? 'APP_SECRET' : 'APP_SECRET=' . $this->previousSecret);
         putenv($this->previousEnv === false ? 'APP_ENV' : 'APP_ENV=' . $this->previousEnv);
@@ -140,6 +144,24 @@ final class ExpiredFormTest extends TestCase
         self::assertSame([['platform.form', self::FORM, ['title' => 'New person']]], $denies->asked);
     }
 
+    /** Props too large for a context are kept on the server, and a submit takes its time. */
+    #[Test]
+    public function what_is_saved_while_a_submit_runs_stays_when_the_form_is_armed_again(): void
+    {
+        $store = new MemoryStateStore();
+        UiComponentStates::use($store);
+        $context = $this->context($this->drawn(props: ['title' => str_repeat('t', 2000)]));
+        $key = (string) array_key_first($store->items);
+        ExpiredFormAction::$meanwhile = static fn () => $store->put($key, ['title' => 'Newer'], 60);
+
+        $sent = $this->send($context, ['form' => ['values' => ['name' => 'Ada']]])[1];
+
+        self::assertSame('ui-form:accepted', $this->event($sent));
+        $armed = array_values(array_filter($sent['patches'], static fn (array $patch): bool => ($patch['target']['name'] ?? null) === 'event-manifest'));
+        self::assertSame($key, SignedContext::verify($this->context($armed[0]['value']))['st'] ?? null, 'the state its first context named');
+        self::assertSame([$key => ['title' => 'Newer']], $store->items);
+    }
+
     #[Test]
     #[TestWith([null, ['fields' => '<label>Name</label>'], true])]
     #[TestWith([null, ['fields' => ''], false])]
@@ -147,7 +169,12 @@ final class ExpiredFormTest extends TestCase
     #[TestWith([false, ['fields' => '<label>Name</label>'], false])]
     public function a_component_with_something_in_its_slots_needs_not_say_that_its_props_do_not_draw_it(?bool $renew, array $slots, bool $signedAgain): void
     {
-        self::assertSame($signedAgain, str_contains($this->drawn($slots, $renew), ' data-ui-renew '));
+        $html = $this->drawn($slots, $renew);
+
+        self::assertSame(1, preg_match('/<script [^>]*data-ui-event-manifest="' . self::FORM . '"([^>]*)>/', $html, $manifest), $html);
+        $claims = SignedContext::verify($this->context($html));
+        self::assertSame(['form', 'submit'], [$claims['p'] ?? null, $claims['e'] ?? null]);
+        self::assertSame($signedAgain, str_contains($manifest[1], ' data-ui-renew '));
     }
 
     #[Test]
@@ -163,16 +190,16 @@ final class ExpiredFormTest extends TestCase
      * The form's root with its manifest, by the function its template calls.
      *
      * @param array<string, mixed> $slots
+     * @param array<string, mixed> $props
      */
-    private function drawn(array $slots = ['fields' => '<label>Name</label>'], ?bool $renew = null): string
+    private function drawn(array $slots = ['fields' => '<label>Name</label>'], ?bool $renew = null, array $props = ['title' => 'New person']): string
     {
-        $functions = new \ReflectionProperty($this->catalog(), 'functions');
-        $this->previousFunctions ??= $functions->getValue($this->catalog());
         (new PlatformUiTwigExtension())->registerFunctions();
+        $catalog = (new \ReflectionMethod(TwigExtensionRegistry::class, 'catalog'))->invoke(null);
         $handle = UiFormSubmitCsrfTokenStore::getActive()->issue(600);
 
-        $manifest = $functions->getValue($this->catalog())['ui_event_manifest']['callback'](
-            ['_component' => ['name' => 'platform.form'], '_slots' => $slots, '_props' => ['title' => 'New person']],
+        $manifest = (new \ReflectionProperty($catalog, 'functions'))->getValue($catalog)['ui_event_manifest']['callback'](
+            ['_component' => ['name' => 'platform.form'], '_slots' => $slots, '_props' => $props],
             self::FORM,
             null,
             ['form.submit' => [
@@ -218,11 +245,6 @@ final class ExpiredFormTest extends TestCase
     {
         return array_column(array_filter($answer['patches'] ?? [], static fn (array $patch): bool => $patch['op'] === 'dispatch'), 'value')[0] ?? null;
     }
-
-    private function catalog(): object
-    {
-        return (new \ReflectionMethod(TwigExtensionRegistry::class, 'catalog'))->invoke(null);
-    }
 }
 
 final class ExpiredFormAction implements UiFormSubmitActionInterface
@@ -232,6 +254,9 @@ final class ExpiredFormAction implements UiFormSubmitActionInterface
     /** @var list<array<string, mixed>> the values of every submit that reached it */
     public static array $got = [];
 
+    /** @var (\Closure(): void)|null what else happens while it runs */
+    public static ?\Closure $meanwhile = null;
+
     public function name(): string
     {
         return self::NAME;
@@ -240,6 +265,9 @@ final class ExpiredFormAction implements UiFormSubmitActionInterface
     public function handle(UiFormSubmitActionContext $context): UiFormSubmitActionResult
     {
         self::$got[] = $context->values;
+        if (self::$meanwhile !== null) {
+            (self::$meanwhile)();
+        }
 
         return UiFormSubmitActionResult::accepted('Saved.');
     }

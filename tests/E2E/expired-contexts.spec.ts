@@ -72,7 +72,9 @@ test('an uploaded file is still there after its field is drawn again, and is sen
     await expect(field.locator('[data-ui-part="input"]')).toHaveValue(/^sc1\./);
     await expect(field.locator('[data-ui-upload-status]')).toHaveText('me.png');
     await expect(field.locator('[data-ui-uploading]')).toHaveCount(0);
-    expect(await field.locator('input[type="file"]').getAttribute('data-ui-upload'), 'the next file goes with a fresh context').not.toBe(signed);
+    const fresh = await field.locator('input[type="file"]').getAttribute('data-ui-upload');
+    expect(fresh).toMatch(/^sc1\./);
+    expect(fresh, 'the next file goes with a fresh context').not.toBe(signed);
 
     await form.locator('button[type="submit"]').click();
     await expect(form.locator('[data-ui-patch-target="form-status"]')).toHaveText(`Saved me.png (${PNG.length} bytes, image/png, stored as .png).`);
