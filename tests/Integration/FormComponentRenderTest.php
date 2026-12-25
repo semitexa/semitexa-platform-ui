@@ -337,30 +337,12 @@ final class FormComponentRenderTest extends TestCase
         $manifestBuilder = new \Semitexa\PlatformUi\Application\Service\Event\UiEventManifestBuilder();
         $this->twig->addFunction(new TwigFunction(
             'ui_event_manifest',
-            static function (array $context, string $instanceId, ?int $ttlSeconds = null, array $eventConfig = []) use ($manifestBuilder): Markup {
+            static function (array $context, string $instanceId, ?int $ttlSeconds = null, array $eventConfig = [], ?string $dp = null, ?bool $renew = null) use ($manifestBuilder): Markup {
                 $component = $context['_component'] ?? null;
                 $name = is_array($component) ? ($component['name'] ?? null) : null;
                 $metadata = is_string($name) ? UiComponentRegistry::get($name) : null;
-                if ($metadata === null) {
-                    return new Markup('', 'UTF-8');
-                }
-                $manifest = $manifestBuilder->build($metadata, $instanceId, $ttlSeconds, $eventConfig);
-                $json = json_encode(
-                    $manifest->toJsonShape(),
-                    JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR,
-                );
-                $json = str_replace('</', '<\\/', $json);
-                $iattr = htmlspecialchars($instanceId, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
-                $cattr = htmlspecialchars($manifest->componentName, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
-                return new Markup(
-                    sprintf(
-                        '<script type="application/json" data-ui-event-manifest="%s" data-ui-component="%s">%s</script>',
-                        $iattr,
-                        $cattr,
-                        $json,
-                    ),
-                    'UTF-8',
-                );
+
+                return new Markup($metadata === null ? '' : $manifestBuilder->build($metadata, $instanceId, $ttlSeconds, $eventConfig)->toScriptHtml($renew ?? false), 'UTF-8');
             },
             ['needs_context' => true, 'is_safe' => ['html']],
         ));
@@ -534,7 +516,7 @@ final class FormComponentRenderTest extends TestCase
     private function decodeManifestPayload(string $html): array
     {
         $matched = preg_match(
-            '/<script type="application\/json" data-ui-event-manifest="[^"]+" data-ui-component="platform\.form">(.*?)<\/script>/s',
+            '/<script type="application\/json" data-ui-event-manifest="[^"]+" data-ui-renew data-ui-component="platform\.form" data-ui-patch-target="event-manifest">(.*?)<\/script>/s',
             $html,
             $m,
         );
@@ -896,7 +878,7 @@ final class FormComponentRenderTest extends TestCase
         // string is the safe `platform.demo.accept`, this pins the
         // perimeter against a future regression in the helper.
         self::assertSame(1, preg_match(
-            '/<script type="application\/json" data-ui-event-manifest="[^"]+" data-ui-component="platform\.form">(.*?)<\/script>/s',
+            '/<script type="application\/json" data-ui-event-manifest="[^"]+" data-ui-renew data-ui-component="platform\.form" data-ui-patch-target="event-manifest">(.*?)<\/script>/s',
             $html,
             $matches,
         ));

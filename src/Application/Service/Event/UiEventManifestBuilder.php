@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Semitexa\PlatformUi\Application\Service\Event;
 
+use Semitexa\PlatformUi\Application\Service\Component\UiComponentRegistry;
 use Semitexa\PlatformUi\Application\Service\State\UiComponentStates;
 use Semitexa\PlatformUi\Domain\Contract\UiPartDataProviderInterface;
 use Semitexa\PlatformUi\Domain\Exception\UiComponentRegistryException;
@@ -263,6 +264,30 @@ final class UiEventManifestBuilder
             componentName: $metadata->name,
             instanceId: $instanceId,
             entries: $entries,
+        );
+    }
+
+    /**
+     * The manifest of a rendered instance signed again, from the claims of a
+     * verified context: the same instance, KISS session, data provider and
+     * props. For a form armed for its next submit, and for a component whose
+     * contexts expired.
+     *
+     * @param array<string, mixed> $claims
+     * @param array<string, array<string, mixed>> $eventConfig as in {@see self::build()}
+     */
+    public function rebuild(UiComponentMetadata $metadata, string $instanceId, array $claims, array $eventConfig, ?int $ttlSeconds = null): UiEventManifest
+    {
+        return $this->build(
+            metadata: $metadata,
+            instanceId: $instanceId,
+            ttlSeconds: $ttlSeconds,
+            eventConfig: $eventConfig,
+            subscriberChannelId: is_string($claims['sub'] ?? null) ? $claims['sub'] : null,
+            dataProviderClass: is_string($claims['dp'] ?? null) ? $claims['dp'] : null,
+            externalBindings: UiComponentRegistry::externalBindingsFor($metadata->name),
+            props: is_array($claims['pr'] ?? null) ? $claims['pr'] : [],
+            lostProps: is_array($claims[UiLostProps::CLAIM] ?? null) ? array_values(array_filter($claims[UiLostProps::CLAIM], is_string(...))) : [],
         );
     }
 

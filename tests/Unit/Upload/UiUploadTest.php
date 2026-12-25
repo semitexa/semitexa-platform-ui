@@ -11,6 +11,7 @@ use Psr\Container\NotFoundExceptionInterface;
 use Semitexa\Core\Http\UploadedFile;
 use Semitexa\Core\Log\LoggerInterface;
 use Semitexa\Core\Log\StaticLoggerBridge;
+use Semitexa\PlatformUi\Application\Service\Refresh\UiRefreshFinisher;
 use Semitexa\PlatformUi\Application\Service\Upload\PlatformUiHugUploadReceiver;
 use Semitexa\PlatformUi\Application\Service\Upload\UiTempUploads;
 use Semitexa\PlatformUi\Application\Service\Upload\UiUploadTickets;
@@ -315,6 +316,15 @@ final class UiUploadTest extends TestCase
         self::assertNull(UiUploadTickets::fromForm($this->context(['avatar' => $body['ticket']], []), 'avatar'), 'the form did not sign that field');
         self::assertNull(UiUploadTickets::redeem('upl_' . str_repeat('a', 32), 'avatar'), 'not a ticket');
         self::assertNull(UiTempUploads::take('../../etc/passwd'));
+    }
+
+    #[Test]
+    public function a_file_is_taken_for_as_long_as_the_pages_events_can_be_signed_again(): void
+    {
+        $context = UiUploadTickets::context('platform.field', 'uci_upload_test_0001', 'avatar', ['image/*']);
+
+        self::assertSame('avatar', SignedContext::verify($context, time() + UiRefreshFinisher::TOKEN_TTL_SECONDS - 60)['fn'] ?? null);
+        self::assertNull(SignedContext::verify($context, time() + UiRefreshFinisher::TOKEN_TTL_SECONDS + 60));
     }
 
     #[Test]

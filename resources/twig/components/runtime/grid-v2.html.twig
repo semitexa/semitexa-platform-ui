@@ -79,7 +79,7 @@
     {% if _grid_v2_instance %}data-ui-grid-server-actions="{{ _grid_v2_server_actions|json_encode }}"{% endif %}
     sx-layout="stack" sx-gap="2" ui-zones
 >
-    {% if _grid_v2_instance %}{{ ui_event_manifest(_grid_v2_instance) }}{% endif %}
+    {% if _grid_v2_instance %}{{ ui_event_manifest(_grid_v2_instance, renew: true) }}{% endif %}
     <noscript>
         <p ui-text="muted">This grid needs JavaScript. The raw feed is at
             <a href="{{ _grid_v2_endpoint }}">{{ _grid_v2_endpoint }}</a>.</p>

@@ -31,6 +31,12 @@ next release tag. This file is machine-read by `update:changelog` and the OS
   drew again. `platform.grid` and `platform.calendar` ask at the address of the page's language, and
   the page's live stream is opened in it.
 - On a phone the calendar's buttons stay on one line; what does not fit goes to the next row.
+- After five minutes on a page a form was sent empty and said it was accepted, with its fields gone;
+  an action in a grid took the whole table away; a file just chosen was refused. The form now goes
+  with everything typed in it, the grid keeps its rows and its selection, the file is taken. The
+  same holds for your own component with something in its slots. One your script fills says so in
+  its template: `ui_event_manifest(_ui_instance, renew: true)`. An authorizer that is a
+  `UiRefreshAuthorizerInterface` is asked before its events are signed again too.
 
 ## 2026.12.24.0813 — 2026-12-24
 

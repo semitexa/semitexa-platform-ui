@@ -88,7 +88,7 @@ final class EndpointLanguageRenderTest extends TestCase
         $twig = new TwigEnvironment($loader, ['cache' => false, 'autoescape' => 'html', 'strict_variables' => false]);
         $twig->addFunction(new TwigFunction('locale_url', (new LocaleTwigExtension())->localeUrl(...)));
         // Everything else the markup calls (words, assets, the live channel) draws nothing here.
-        $twig->registerUndefinedFunctionCallback(static fn (string $name): TwigFunction => new TwigFunction($name, static fn (): string => ''));
+        $twig->registerUndefinedFunctionCallback(static fn (string $name): TwigFunction => new TwigFunction($name, static fn (array $arguments = []): string => '', ['is_variadic' => true]));
 
         return $twig->render("@platform-ui/components/runtime/{$template}.html.twig", ['endpoint' => $endpoint]);
     }

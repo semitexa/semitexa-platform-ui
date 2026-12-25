@@ -7,8 +7,8 @@ namespace Semitexa\PlatformUi\Tests\Unit\State;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
 use Semitexa\PlatformUi\Application\Service\State\UiComponentStates;
-use Semitexa\PlatformUi\Application\Service\State\UiComponentStateStoreInterface;
 use Semitexa\PlatformUi\Attribute\UiState;
+use Semitexa\PlatformUi\Tests\Support\MemoryStateStore;
 use Semitexa\Ssr\Application\Service\UiEvent\SignedContextBinding;
 
 /**
@@ -129,27 +129,4 @@ final class StatefulFixture
     private int $hidden = 0;
 
     public string $label = '';
-}
-
-final class MemoryStateStore implements UiComponentStateStoreInterface
-{
-    /** @var array<string, array<string, mixed>> */
-    public array $items = [];
-
-    public function get(string $key): ?array
-    {
-        return $this->items[$key] ?? null;
-    }
-
-    public function put(string $key, array $props, int $ttlSeconds): void
-    {
-        $this->items[$key] = $props;
-    }
-
-    public bool $shared = true;
-
-    public function isShared(): bool
-    {
-        return $this->shared;
-    }
 }

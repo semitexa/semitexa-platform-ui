@@ -5,23 +5,37 @@ declare(strict_types=1);
 namespace Semitexa\PlatformUi\Tests\Unit\Refresh;
 
 use PHPUnit\Framework\Attributes\Test;
+use PHPUnit\Framework\Attributes\TestWith;
 use PHPUnit\Framework\TestCase;
 use Semitexa\PlatformUi\Application\Service\Component\UiComponentMetadataFactory;
 use Semitexa\PlatformUi\Application\Service\Component\UiComponentRegistry;
+use Semitexa\PlatformUi\Application\Service\Event\UiEventManifestBuilder;
 use Semitexa\PlatformUi\Application\Service\Primitive\Builtin\ButtonPrimitive;
 use Semitexa\PlatformUi\Application\Service\Refresh\UiRefreshFinisher;
+use Semitexa\PlatformUi\Application\Service\State\UiComponentStates;
+use Semitexa\PlatformUi\Application\Service\Submit\InMemoryUiFormSubmitCsrfTokenStore;
+use Semitexa\PlatformUi\Application\Service\Submit\UiFormSubmitCsrfTokenStore;
 use Semitexa\PlatformUi\Attribute\UiOn;
 use Semitexa\PlatformUi\Attribute\UiPart;
+use Semitexa\PlatformUi\Domain\Contract\UiPartDataProviderInterface;
+use Semitexa\PlatformUi\Domain\Exception\UiInteractionUnprocessableException;
+use Semitexa\PlatformUi\Domain\Model\Component\UiExternalHandlerMetadata;
+use Semitexa\PlatformUi\Domain\Model\Component\UiPartContext;
 use Semitexa\PlatformUi\Domain\Model\Event\UiInteractionEvent;
+use Semitexa\PlatformUi\Domain\Model\Event\UiResponsePatch;
+use Semitexa\PlatformUi\Tests\Support\MemoryStateStore;
 use Semitexa\Ssr\Application\Service\UiEvent\SignedContext;
 use Semitexa\Ssr\Application\Service\UiEvent\SignedContextBinding;
 use Semitexa\Ssr\Attribute\AsComponent;
+use Twig\Markup;
 
 /**
  * A component with events carries a token that can only draw it again: the
  * same component, instance and props, for the same subject and session. A
  * wrapper, a stateful component, or one drawn outside a session gets none.
- * The dispatcher side is pinned in UiEffectVocabularyTest.
+ * One that its props do not draw (its manifest says `data-ui-renew`) has its
+ * events signed again instead. The dispatcher side is pinned in
+ * UiEffectVocabularyTest and ExpiredFormTest.
  */
 final class UiRefreshFinisherTest extends TestCase
 {
@@ -57,6 +71,8 @@ final class UiRefreshFinisherTest extends TestCase
     protected function tearDown(): void
     {
         (new \ReflectionProperty(UiComponentRegistry::class, 'catalog'))->setValue(null, $this->previousCatalog);
+        UiFormSubmitCsrfTokenStore::reset();
+        UiComponentStates::use(null);
         SignedContextBinding::restore($this->previousBinding);
         putenv($this->previousSecret === null ? 'APP_SECRET' : 'APP_SECRET=' . $this->previousSecret);
         putenv($this->previousEnv === null ? 'APP_ENV' : 'APP_ENV=' . $this->previousEnv);
@@ -80,6 +96,105 @@ final class UiRefreshFinisherTest extends TestCase
         self::assertNull(SignedContext::verify($token), 'another session cannot use it');
     }
 
+    /**
+     * @param array<string, mixed> $carried what each context carries beside its part, event and config
+     * @param array<string, mixed> $props
+     */
+    #[Test]
+    #[TestWith([['pr' => ['title' => 'Order']], ['title' => 'Order']])]
+    #[TestWith([['pl' => ['title', 'when']], ['title' => 'Order', 'when' => new \DateTimeImmutable('2026-12-25')]])]
+    public function events_its_props_do_not_draw_are_signed_again_with_what_they_were_signed_with(array $carried, array $props): void
+    {
+        UiComponentRegistry::registerExternal(new UiExternalHandlerMetadata('refresh.button', RefreshButtonFixture::class, 'stop', 'hover', RefreshDataFixture::class));
+        $config = ['go.click' => ['a' => 'orders.save', 'f' => [['n' => 'name', 'l' => 'Name <b>"it\'s"</script>']]]];
+        $drawn = $this->manifest(renew: true, config: $config, props: $props, ttl: 120);
+
+        $token = $this->token($drawn);
+        $again = UiRefreshFinisher::redraw($token, static fn (): string => self::fail('it must not be drawn again'));
+
+        self::assertSame([[UiResponsePatch::OP_REPLACE, 'uci_1', 'event-manifest']], array_map(static fn (UiResponsePatch $patch): array => [$patch->op, $patch->targetInstance, $patch->targetName], $again->patches));
+        $signed = $this->contexts((string) $again->patches[0]->value);
+        self::assertEquals($this->contexts($drawn), $signed);
+        $bound = ['c' => 'refresh.button', 'i' => 'uci_1', 'sub' => 'page_session_1', 'dp' => RefreshDataFixture::class] + $carried;
+        self::assertEquals([
+            ['p' => 'go', 'e' => 'click', 'cfg' => $config['go.click'], 'life' => 120] + $bound,
+            ['p' => 'stop', 'e' => 'click', 'life' => 120] + $bound,
+            ['p' => 'stop', 'e' => 'hover', 'life' => 120] + $bound,
+        ], $signed);
+    }
+
+    #[Test]
+    public function a_form_signed_again_gets_a_one_time_token_nobody_has_spent(): void
+    {
+        $store = new InMemoryUiFormSubmitCsrfTokenStore();
+        UiFormSubmitCsrfTokenStore::setActive($store);
+        $spent = $store->issue(600);
+        $store->consume($spent->id, $spent->raw);
+        $token = $this->token($this->manifest(renew: true, config: ['go.click' => ['a' => 'orders.save', 's' => ['k' => $spent->id, 't' => $spent->raw]]]));
+
+        $config = $this->contexts((string) UiRefreshFinisher::redraw($token, null)->patches[0]->value)[0]['cfg'];
+
+        self::assertSame('orders.save', $config['a']);
+        self::assertTrue($store->consume($config['s']['k'], $config['s']['t']));
+    }
+
+    #[Test]
+    public function state_the_server_keeps_is_still_there_after_its_events_are_signed_again(): void
+    {
+        $store = new MemoryStateStore();
+        UiComponentStates::use($store);
+        $token = $this->token($this->manifest(renew: true, props: ['rows' => str_repeat('r', 2000)]));
+        self::assertSame([true, false], [isset($token['st']), isset($token['pr'])], 'props kept on the server never go into the page');
+        $kept = $store->items;
+        self::assertCount(1, $kept);
+
+        $signed = $this->contexts((string) UiRefreshFinisher::redraw($token, null)->patches[0]->value);
+
+        self::assertSame([array_key_first($kept), array_key_first($kept)], array_column($signed, 'st'));
+        self::assertSame($kept, $store->items);
+
+        $store->items = [];
+        $this->expectExceptionObject(new UiInteractionUnprocessableException('state_expired', 'This view has expired. Reload the page.'));
+        UiRefreshFinisher::redraw($token, null);
+    }
+
+    /** Content in a slot comes before the component's own manifest, and may look like one. */
+    #[Test]
+    public function only_what_was_signed_for_the_instance_is_signed_again(): void
+    {
+        $own = $this->manifest(renew: true, config: ['go.click' => ['a' => 'orders.save']], props: ['title' => 'Order']);
+        $anothers = str_replace('data-ui-event-manifest="uci_2"', 'data-ui-event-manifest="uci_1"', $this->manifest(renew: true, config: ['go.click' => ['a' => 'orders.delete']], props: ['title' => 'Another'], instance: 'uci_2'));
+        $lookalikes = ['<div data-ui-event-manifest="uci_1">text</div>', '<script data-ui-event-manifest="uci_1" data-ui-renew>{"ctx":"sc1.x.y"}</script>', $anothers];
+
+        foreach ([...$lookalikes, implode('', $lookalikes)] as $slot) {
+            $token = $this->token($slot . $own);
+            self::assertSame([['go.click' => ['a' => 'orders.save']], ['title' => 'Order']], [$token['ev'], $token['pr']], $slot);
+        }
+
+        $drawn = '<div data-ui-component-instance-id="uci_1">' . $anothers . '</div>';
+        self::assertSame($drawn, (new UiRefreshFinisher())->finish('refresh.button', RefreshButtonFixture::class, 'uci_1', ['title' => 'Order'], $drawn), 'nothing of its own to sign again: it asks for a reload, and is not drawn again');
+
+        $form = $this->manifest(renew: true, instance: 'uci_2');
+        $token = $this->token($form . $this->manifest(renew: false));
+        self::assertSame([false, ['a prop' => 'of the page']], [isset($token['ev']), $token['pr']], 'a form in a component\'s own template speaks for itself only');
+    }
+
+    /** @param array<string, mixed>|null $slots */
+    #[Test]
+    #[TestWith([null, false])]
+    #[TestWith([[], false])]
+    #[TestWith([['body' => '', 'footer' => null, 'aside' => []], false])]
+    #[TestWith([['body' => " \n "], false])]
+    #[TestWith([['body' => '', 'footer' => '0'], true])]
+    #[TestWith([['body' => '<p>Text</p>'], true])]
+    #[TestWith([['body' => ['component' => 'x']], true])]
+    public function a_component_with_something_in_its_slots_is_not_drawn_by_its_props(?array $slots, bool $has): void
+    {
+        self::assertSame($has, UiRefreshFinisher::hasSlotContent($slots));
+        $markup = is_string($slots['body'] ?? null) ? ['body' => new Markup($slots['body'], 'UTF-8')] + $slots : $slots;
+        self::assertSame($has, UiRefreshFinisher::hasSlotContent($markup), 'the same as Twig gives it');
+    }
+
     #[Test]
     public function what_cannot_or_must_not_be_redrawn_gets_no_token(): void
     {
@@ -97,15 +212,72 @@ final class UiRefreshFinisherTest extends TestCase
         SignedContextBinding::clear();
         self::assertSame(self::INTERACTIVE, $finisher->finish('refresh.button', RefreshButtonFixture::class, 'uci_1', [], self::INTERACTIVE), 'drawn outside a session: bound to no one');
     }
+
+    /**
+     * The manifest as the page carries it, by the real builder.
+     *
+     * @param array<string, array<string, mixed>> $config
+     * @param array<string, mixed> $props
+     */
+    private function manifest(bool $renew, array $config = [], array $props = [], ?int $ttl = null, string $instance = 'uci_1'): string
+    {
+        $metadata = UiComponentRegistry::get('refresh.button');
+        self::assertNotNull($metadata);
+
+        return (new UiEventManifestBuilder())->build($metadata, $instance, $ttl, $config, 'page_session_1', RefreshDataFixture::class, UiComponentRegistry::externalBindingsFor('refresh.button'), $props)->toScriptHtml($renew);
+    }
+
+    /**
+     * What the token on the root of a component with this manifest says.
+     *
+     * @return array<string, mixed>
+     */
+    private function token(string $manifest): array
+    {
+        $html = (new UiRefreshFinisher())->finish('refresh.button', RefreshButtonFixture::class, 'uci_1', ['a prop' => 'of the page'], '<div data-ui-component-instance-id="uci_1">' . $manifest . '</div>');
+        self::assertSame(1, preg_match('/^<div [^>]* data-ui-refresh="([^"]+)"/', $html, $m), $html);
+        $claims = SignedContext::verify(html_entity_decode($m[1]));
+        self::assertNotNull($claims);
+
+        return $claims;
+    }
+
+    /** @return list<array<string, mixed>> the claims of every context in a manifest, with its life for its dates */
+    private function contexts(string $manifest): array
+    {
+        self::assertSame(1, preg_match('#^<script [^>]*>(.*)</script>$#s', $manifest, $m), $manifest);
+        $events = json_decode($m[1], true, 512, JSON_THROW_ON_ERROR)['events'];
+
+        return array_map(static function (array $event): array {
+            $claims = SignedContext::verify($event['ctx']) ?? self::fail('a context that does not verify');
+            $claims['life'] = $claims['exp'] - $claims['iat'];
+
+            return array_diff_key($claims, ['exp' => 1, 'iat' => 1, 'sb' => 1, 'tn' => 1, 'lc' => 1]);
+        }, $events);
+    }
 }
 
 #[AsComponent(name: 'refresh.button', template: '@platform-ui/components/runtime/field.html.twig')]
 #[UiPart(name: 'go', uses: ButtonPrimitive::class)]
+#[UiPart(name: 'stop', uses: ButtonPrimitive::class)]
 final class RefreshButtonFixture
 {
     #[UiOn(part: 'go', event: 'click')]
     public function onGo(UiInteractionEvent $event): void
     {
+    }
+
+    #[UiOn(part: 'stop', event: 'click')]
+    public function onStop(UiInteractionEvent $event): void
+    {
+    }
+}
+
+final class RefreshDataFixture implements UiPartDataProviderInterface
+{
+    public function provide(UiPartContext $context): array
+    {
+        return [];
     }
 }
 
