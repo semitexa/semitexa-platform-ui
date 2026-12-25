@@ -23,8 +23,11 @@
  *
  * The component stands right in the area, or right in the one element that is all of it (a page's
  * wrapper with a heading and dialogs). Two side by side, both shown and none of them "main", or one
- * deeper in the page, are parts of a page. A component that looks different in an area asks for the
- * container `ui-zones`.
+ * deeper in the page, are parts of a page.
+ *
+ * What fills an area is a container (`inline-size`). A component that looks different there gives its
+ * root, and its bottom if it may be "main", a `container-name` of its own and asks for that one: by a
+ * name they all had it would find the container of whatever it stands in.
  */
 
 /* Said of one area, and not of an area inside it. */
@@ -75,13 +78,11 @@
         }
 
         & > [ui-zones], & > :only-child > [ui-zones] {
-            container: ui-zones / inline-size;
+            container-type: inline-size;
             display: flex;
             flex-direction: column;
             flex: 1 0 auto;
             gap: 0;
-            /* A frame looks the same anywhere, and what stands in it has a container of its own. */
-            &:has(> [ui-zone="middle"][ui-fill]) { container: none; }
 
             &, & > form:has(> [ui-zone]) {
                 & > [ui-zone] { border-width: 0; border-radius: 0; }
@@ -155,7 +156,7 @@
                         &:empty { min-height: 0 !important; padding: 0; border: 0; }
                     }
                     & > [ui-zone="bottom"] {
-                        container: ui-zones / inline-size;
+                        container-type: inline-size;
                         inset-block-end: 0;
                         order: 1;
                         margin-block-start: auto;

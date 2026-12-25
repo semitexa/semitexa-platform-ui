@@ -42,12 +42,17 @@ final class ZonesStylesheetTest extends TestCase
         self::assertMatchesRegularExpression('/ ui-zones(?![="])/', self::source('resources/twig/components/runtime/grid-v2.html.twig'));
     }
 
+    /** Each asks for itself: by a name they shared, one that fills nothing found what it stands in (CodeRabbit on platform-ui#120). */
     #[Test]
-    public function what_they_look_like_there_asks_for_the_container_the_area_makes(): void
+    public function what_they_look_like_there_asks_for_the_container_the_area_makes_of_them(): void
     {
-        self::assertStringContainsString('container: ui-zones / inline-size;', self::rules('zones'));
-        preg_match_all('/@container ([\w-]+)/', self::rules('grid') . self::rules('form'), $asked);
-        self::assertSame(['ui-zones'], self::each($asked[1]));
+        self::assertSame(2, preg_match_all('/container-type: inline-size;/', self::rules('zones')), 'the component, and the bottom of a main one');
+        self::assertDoesNotMatchRegularExpression('/container(-name)?:/', self::rules('zones'));
+        foreach (['grid' => 'ui-grid', 'form' => 'ui-form'] as $component => $name) {
+            self::assertSame(1, preg_match_all('/container-name: ([\w-]+);/', self::rules($component), $named));
+            self::assertGreaterThan(0, preg_match_all('/@container ([\w-]+)/', self::rules($component), $asked));
+            self::assertSame([[$name], [$name]], [$named[1], self::each($asked[1])]);
+        }
     }
 
     /** They inherit unless they are registered: a dialog in a window would be as high as the window. */

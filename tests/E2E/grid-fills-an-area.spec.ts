@@ -32,7 +32,7 @@ const ROLES = [{ value: '', label: '(any)' }, { value: 'owner', label: 'Owner' }
 /** A frame with a whole page of a live feed. */
 const whole = (data: typeof PEOPLE) => ({ _type: 'ui.collection.data', data, meta: { key: 'id', pagination: { mode: 'page', page: 1, perPage: 25, total: PEOPLE.length, pageCount: 6, hasNext: true, hasPrevious: false } } });
 
-type Around = 'area' | 'heading' | 'wrapper with a heading' | 'second grid' | 'second grid in a wrapper' | 'another component' | 'an area in another component' | 'no area';
+type Around = 'area' | 'heading' | 'wrapper with a heading' | 'second grid' | 'second grid in a wrapper' | 'another component' | 'an area in another component' | 'an area in another component, second grid' | 'no area';
 type Feed = { rows?: number; by?: 'page' | 'cursor'; fails?: boolean; live?: boolean };
 
 /** The page with its grid as the content of `<div id="around">`, `height` high, answered by `feed`. */
@@ -85,7 +85,7 @@ async function open(page: Page, around: Around, height = 560, { rows = PEOPLE.le
                 area.innerHTML = '<section ui-zones><header ui-zone="top">Order 7</header><div ui-zone="middle"></div><footer ui-zone="bottom">Save</footer></section>';
                 inside = area.querySelector('[ui-zone="middle"]')!;
             }
-            if (around === 'an area in another component') {
+            if (around.startsWith('an area in another component')) {
                 inside = inside.appendChild(document.createElement('div'));
                 inside.setAttribute('ui-fill', '');
                 inside.setAttribute('style', '--fill-height:300px');
@@ -464,6 +464,8 @@ test.describe('platform.grid fills an area', () => {
 
         expect(inside).toMatchObject({ header: 'static', asWideAsTheGrid: true, hiddenRows: 0, region: null, filtersButton: 'none' });
         expect(inside).toEqual(await look(await context.newPage(), 'no area'));
+        // Nor is one of two in an area there.
+        expect(await look(await context.newPage(), 'an area in another component, second grid')).toEqual(inside);
         // An area made for it there it fills like any other.
         expect(await look(await context.newPage(), 'an area in another component')).toMatchObject({
             header: 'sticky', frame: ['0px', '0px'], region: 'region', filtersButton: 'flex', aFilter: false, pages: 'none',

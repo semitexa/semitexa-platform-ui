@@ -13,12 +13,13 @@ const PAGE = '/ui-playground/components/form';
 /** Which of the page's forms: one with every kind of control, one the server empties, one with files. */
 type Which = 'controls' | 'lifecycle' | 'upload-form';
 type Around = 'area' | 'heading' | 'heading in a wrapper' | 'section beside' | 'section beside in a wrapper' | 'main' | 'main in a wrapper' | 'two main' | 'main, only fields' | 'no area'
-    | 'padded page' | 'padded page, main' | 'padded page, section beside' | 'frame' | 'frame, section beside';
+    | 'padded page' | 'padded page, main' | 'padded page, section beside' | 'frame' | 'frame, main' | 'frame, section beside' | 'inner area' | 'inner area, section beside';
 type Labels = { reset?: string; cancel?: string; save?: 'none' };
 
 /**
  * The page with its form as the content of `<main id="around">`, `height` high. The field `hidden` keeps its value in a hidden input,
- * as a control of its own would. A page that `asks` is a component around the form, with a button of its own to load a record.
+ * as a control of its own would. A page that `asks` is a component around the form, with a button of its own to load a record, and
+ * has one in the form that is no field, with a box of its own.
  */
 async function open(page: Page, around: Around, { which = 'controls' as Which, height = 560, labels = {} as Labels, hidden = '', asks = false } = {}): Promise<Locator> {
     await page.addInitScript(({ around, which, height, labels, hidden, asks }) => {
@@ -43,6 +44,8 @@ async function open(page: Page, around: Around, { which = 'controls' as Which, h
             }
             // A page with a top and a bottom of its own: between them another area.
             if (around.startsWith('frame')) area.innerHTML = '<div ui-zones><div ui-zone="top" id="frame-top">Order 7</div><div ui-zone="middle" ui-fill></div><div ui-zone="bottom" id="frame-bottom">3 lines</div></div>';
+            // A component that fills the area, with an area of its own somewhere in it.
+            if (around.startsWith('inner area')) area.innerHTML = '<div ui-zones><div ui-zone="middle"><div ui-fill style="--fill-height:300px"></div></div></div>';
             const holder = area.querySelector('[ui-fill]') ?? area;
             for (const [name, text] of Object.entries(labels)) holder.setAttribute(`ui-form-${name}`, text);
             const inside = around.includes('wrapper') ? holder.appendChild(document.createElement('div')) : holder;
@@ -68,9 +71,11 @@ async function open(page: Page, around: Around, { which = 'controls' as Which, h
             }
             page.appendChild(area);
             if (asks) {
+                const clicked = (part: string, of: string) => `<script type="application/json" data-ui-event-manifest>{"v":1,"c":"test.${of}","i":"uic_${of}","events":[{"p":"${part}","e":"click","ctx":"signed"}]}</script>`;
                 page.setAttribute('data-ui-component', 'test.page');
                 page.setAttribute('data-ui-component-instance-id', 'uic_page');
-                page.insertAdjacentHTML('beforeend', '<button type="button" id="load" data-ui-part="load">Load</button><script type="application/json" data-ui-event-manifest>{"v":1,"c":"test.page","i":"uic_page","events":[{"p":"load","e":"click","ctx":"signed"}]}</script>');
+                page.insertAdjacentHTML('beforeend', `<button type="button" id="load" data-ui-part="load">Load</button>${clicked('load', 'page')}`);
+                moved.querySelector('[data-ui-form-fields]')!.insertAdjacentHTML('beforeend', `<div data-ui-component="test.part" data-ui-component-instance-id="uic_part"><input type="checkbox" id="fill" data-ui-part="fill">${clicked('fill', 'part')}</div>`);
             }
             document.body.appendChild(page);
         });
@@ -363,6 +368,25 @@ test.describe('platform.form fills an area', () => {
         await expect(parts(part).cancel).toBeHidden();
         await expect(part.locator('#frame-bottom')).toBeInViewport();
         await another.close();
+    });
+
+    test('it looks as its own place says, whatever the component around it fills', async ({ page }) => {
+        const labels = { reset: 'Undo', cancel: 'Leave', save: 'none' } as const;
+        const alone = parts(await open(page, 'inner area', { labels }));
+        await expect(alone.fields).toHaveCSS('padding', '16px');
+        await expect(alone.cancel).toBeVisible();
+        await expect(alone.save).toBeHidden();
+
+        const beside = parts(await open(await page.context().newPage(), 'inner area, section beside', { labels }));
+        await expect(beside.fields).toHaveCSS('padding', '0px');
+        await expect(beside.reset).toBeHidden();
+        await expect(beside.cancel).toBeHidden();
+        await expect(beside.save).toBeVisible();
+
+        const main = parts(await open(await page.context().newPage(), 'frame, main', { labels }));
+        await expect(main.fields).toHaveCSS('padding', '0px');
+        await expect(main.cancel).toBeVisible();
+        await expect(main.save).toBeHidden();
     });
 
     test('outside of an area nothing of it changes', async ({ page }) => {
@@ -668,6 +692,196 @@ test.describe('platform.form says whether it holds changes nobody saved', () => 
         expect(await told(page)).toEqual(['dirty true', 'dirty false']);
     });
 
+    test('what the page puts back while a submit is on its way was not sent', async ({ page }) => {
+        const { form, input, save, reset } = parts(await open(page, 'area', { which: 'lifecycle', labels: { reset: 'Undo' } }));
+        const target = { instance: await instance(form) };
+        let answerNow = () => {};
+        const slow = new Promise<void>((done) => { answerNow = done; });
+        await answer(page, async ({ semanticEvent }) => {
+            if (semanticEvent !== 'platform.form.submit') return patches();
+            await slow;
+
+            return patches({ op: 'dispatch', target, value: 'ui-form:accepted' });
+        });
+        await input('newsletter_email').fill('ada@example.test');
+        await save.click();
+        await expect(input('newsletter_email')).toHaveJSProperty('readOnly', true);
+        // The browser tells of no change of the fields.
+        await form.locator(':scope > form').evaluate((el: HTMLFormElement) => el.reset());
+        await expect(input('newsletter_email')).toHaveValue('');
+        answerNow();
+        await expect(form).not.toHaveAttribute('aria-busy');
+        await settled(page);
+        await expect(form).toHaveAttribute('data-ui-form-dirty', '');
+        await reset.click();
+        await expect(input('newsletter_email')).toHaveValue('ada@example.test');
+        await expect(form).not.toHaveAttribute('data-ui-form-dirty');
+    });
+
+    for (const way of WAYS) {
+        test(`what a field is told while a submit is on its way is what was sent, ${way}`, async ({ page }) => {
+            const { form, field, input } = parts(await open(page, 'area', { which: 'lifecycle' }));
+            const target = { instance: await instance(form) };
+            const email = { instance: await instance(field('newsletter_email')), part: 'input' };
+            let answerNow = () => {};
+            const slow = new Promise<void>((done) => { answerNow = done; });
+            let writes = 'ada@example.test';
+            await answer(page, async ({ semanticEvent }) => {
+                if (semanticEvent !== 'platform.form.submit') return patches({ op: 'setValue', target: email, value: writes });
+                await slow;
+
+                return patches({ op: 'dispatch', target, value: 'ui-form:accepted' });
+            }, way);
+            await input('newsletter_email').pressSequentially('Ada@Example.test');
+            await form.locator(':scope > form').evaluate((el: HTMLFormElement) => el.requestSubmit());
+            await expect(input('newsletter_email')).toHaveJSProperty('readOnly', true);
+            await input('newsletter_email').blur();
+            await expect(input('newsletter_email')).toHaveValue('ada@example.test');
+            answerNow();
+            await expect(form).not.toHaveAttribute('aria-busy');
+            await settled(page);
+            await expect(form).not.toHaveAttribute('data-ui-form-dirty');
+
+            // Told another value once that is saved, it holds one nobody sent.
+            writes = 'lin@example.test';
+            await input('newsletter_email').dispatchEvent('change');
+            await expect(input('newsletter_email')).toHaveValue('lin@example.test');
+            await settled(page);
+            await expect(form).toHaveAttribute('data-ui-form-dirty', '');
+        });
+    }
+
+    test('a form the page starts anew while a submit is on its way holds what is changed from then on', async ({ page }) => {
+        const { form, input, save } = parts(await open(page, 'area', { asks: true }));
+        const target = { instance: await instance(form) };
+        let answerNow = () => {};
+        const slow = new Promise<void>((done) => { answerNow = done; });
+        await answer(page, async ({ semanticEvent }) => {
+            if (semanticEvent === 'test.page.click') return patches({ op: 'reset', target: { ...target, part: 'form' } });
+            if (semanticEvent !== 'platform.form.submit') return patches();
+            await slow;
+
+            return patches({ op: 'dispatch', target, value: 'ui-form:accepted' });
+        }, 'on the page\'s stream');
+        await input('summary').fill('Text');
+        await save.click();
+        await expect(input('summary')).toHaveJSProperty('readOnly', true);
+        await page.locator('#load').click();
+        await expect(input('summary')).toHaveValue('');
+        await input('terms').check();
+        answerNow();
+        await expect(form).not.toHaveAttribute('aria-busy');
+        await settled(page);
+        await expect(form).toHaveAttribute('data-ui-form-dirty', '');
+        await input('terms').uncheck();
+        await expect(form).not.toHaveAttribute('data-ui-form-dirty');
+    });
+
+    test('what one field fills in another while a submit is on its way was not sent', async ({ page }) => {
+        const { form, field, input, save, reset } = parts(await open(page, 'area', { labels: { reset: 'Undo' } }));
+        const target = { instance: await instance(form) };
+        const summary = { instance: await instance(field('summary')), part: 'input' };
+        let answerNow = () => {};
+        await answer(page, async ({ semanticEvent, payload }) => {
+            if (semanticEvent !== 'platform.form.submit') return patches(...(payload?.value === true ? [{ op: 'setValue', target: summary, value: 'By the terms' }] : []));
+            await new Promise<void>((done) => { answerNow = done; });
+
+            return patches({ op: 'dispatch', target, value: 'ui-form:accepted' });
+        }, 'on the page\'s stream');
+        await input('summary').fill('Text');
+        await save.click();
+        await expect(input('summary')).toHaveJSProperty('readOnly', true);
+        await input('terms').check();
+        await expect(input('summary')).toHaveValue('By the terms');
+        answerNow();
+        await expect(form).not.toHaveAttribute('aria-busy');
+        await settled(page);
+        await input('terms').uncheck();
+        await expect(form).not.toHaveAttribute('aria-busy');
+        await settled(page);
+        await expect(form).toHaveAttribute('data-ui-form-dirty', '');
+        await reset.click();
+        await expect(input('summary')).toHaveValue('Text');
+        await expect(form).not.toHaveAttribute('data-ui-form-dirty');
+    });
+
+    test('what a field changed since is told was not sent, nor what a part that is no field fills in', async ({ page }) => {
+        const { form, field, input, save, reset } = parts(await open(page, 'area', { labels: { reset: 'Undo' }, asks: true }));
+        const target = { instance: await instance(form) };
+        const summary = { instance: await instance(field('summary')), part: 'input' };
+        const tags = field('tags').locator('input');
+        const allTags: Patch = {
+            op: 'replace',
+            target: { instance: await instance(field('tags')) },
+            value: await field('tags').evaluate((el) => {
+                const copy = el.cloneNode(true) as Element;
+                copy.querySelectorAll('input').forEach((tag) => tag.setAttribute('checked', ''));
+
+                return copy.outerHTML;
+            }),
+        };
+        const sent = await values(form);
+        let answerNow = () => {};
+        const slow = new Promise<void>((done) => { answerNow = done; });
+        await answer(page, async ({ semanticEvent, payload }) => {
+            if (semanticEvent === 'test.part.click') return patches({ op: 'setValue', target: summary, value: 'By the part' });
+            if (semanticEvent !== 'platform.form.submit') return patches(...(payload?.value === 'Text' ? [] : [allTags]));
+            await slow;
+
+            return patches({ op: 'dispatch', target, value: 'ui-form:accepted' });
+        }, 'on the page\'s stream');
+        await input('summary').fill('Text');
+        await save.click();
+        await expect(input('summary')).toHaveJSProperty('readOnly', true);
+        await expect(tags.last()).not.toBeChecked();
+        await tags.first().check();
+        await expect(tags.last()).toBeChecked();
+        await page.locator('#fill').check();
+        await expect(input('summary')).toHaveValue('By the part');
+        answerNow();
+        await expect(form).not.toHaveAttribute('aria-busy');
+        await settled(page);
+        await expect(form).toHaveAttribute('data-ui-form-dirty', '');
+        await reset.click();
+        expect(await values(form)).toEqual({ ...sent, summary: 'Text' });
+        await expect(form).not.toHaveAttribute('data-ui-form-dirty');
+    });
+
+    test('a submit on its way is known however much is asked in the meantime', async ({ page }) => {
+        const area = await open(page, 'section beside');
+        const { form, input, save } = parts(area);
+        const target = { instance: await instance(form) };
+        let answerNow = () => {};
+        const slow = new Promise<void>((done) => { answerNow = done; });
+        let others = 0;
+        await answer(page, async ({ semanticEvent }) => {
+            if (semanticEvent !== 'platform.form.submit') {
+                others++;
+
+                return patches();
+            }
+            await slow;
+
+            return patches({ op: 'dispatch', target, value: 'ui-form:accepted' });
+        }, 'on the page\'s stream');
+        await input('summary').fill('First');
+        await save.click();
+        await expect(input('summary')).toHaveJSProperty('readOnly', true);
+        await input('terms').check();
+        await area.locator('#section [data-ui-field-name] [data-ui-part="input"]').first().evaluate((el) => {
+            for (let i = 0; i < 60; i++) el.dispatchEvent(new Event('change', { bubbles: true }));
+        });
+        await expect.poll(() => others).toBeGreaterThanOrEqual(60);
+        answerNow();
+        await expect(form).not.toHaveAttribute('aria-busy');
+        await expect.poll(async () => (await told(page)).length).toBeGreaterThan(0);
+        await settled(page);
+        await expect(form).toHaveAttribute('data-ui-form-dirty', '');
+        // All but the box is saved.
+        await input('terms').uncheck();
+        await expect(form).not.toHaveAttribute('data-ui-form-dirty');
+    });
+
     test('what is typed into a field that came while the submit was on its way was not sent', async ({ page }) => {
         const { form, field, input, save } = parts(await open(page, 'area', { which: 'lifecycle' }));
         const target = { instance: await instance(form) };
@@ -732,8 +946,10 @@ test.describe('platform.form says whether it holds changes nobody saved', () => 
             const seen: Record<string, boolean> = {};
             let told = false;
             document.addEventListener('semitexa:ui-update:before', () => { told = true; });
-            document.addEventListener('semitexa:ui-update:after', () => { told = false; });
-            document.addEventListener('semitexa:ui-patch:applied', (ev) => { seen[(ev as CustomEvent<{ patch: Patch }>).detail.patch.op] = told; });
+            document.addEventListener('semitexa:ui-patch:applied', (ev) => {
+                seen[(ev as CustomEvent<{ patch: Patch }>).detail.patch.op] = told;
+                told = false;
+            });
             Object.assign(window, { seen });
         });
         await input('newsletter_email').fill('ada@example.test');
@@ -868,6 +1084,44 @@ test.describe('platform.form says whether it holds changes nobody saved', () => 
         expect(await told(page)).toEqual(['dirty true', 'dirty false', 'dirty true']);
     });
 
+    test('one put back still has what was saved, and knows what is on its way', async ({ page }) => {
+        const { form, input, save, reset } = parts(await open(page, 'area', { labels: { reset: 'Undo' } }));
+        const target = { instance: await instance(form) };
+        const taken = await form.evaluateHandle((el) => ({ el, from: el.parentElement! }));
+        const takeAndPutBack = async () => {
+            await taken.evaluate(({ el }) => el.remove());
+            await settled(page);
+            await taken.evaluate(({ el, from }) => from.append(el));
+            await settled(page);
+        };
+        let answerNow = () => {};
+        await answer(page, async ({ semanticEvent }) => {
+            if (semanticEvent !== 'platform.form.submit') return patches();
+            await new Promise<void>((done) => { answerNow = done; });
+
+            return patches({ op: 'dispatch', target, value: 'ui-form:accepted' });
+        });
+        await input('summary').fill('First');
+        await save.click();
+        await expect(input('summary')).toHaveJSProperty('readOnly', true);
+        await takeAndPutBack();
+        await input('terms').check();
+        answerNow();
+        await expect(input('summary')).toHaveJSProperty('readOnly', false);
+        await settled(page);
+        await expect(form).toHaveAttribute('data-ui-form-dirty', '');
+        await input('terms').uncheck();
+        await expect(form).not.toHaveAttribute('data-ui-form-dirty');
+
+        await takeAndPutBack();
+        await expect(form).not.toHaveAttribute('data-ui-form-dirty');
+        await input('summary').fill('Second');
+        await expect(form).toHaveAttribute('data-ui-form-dirty', '');
+        await reset.click();
+        await expect(input('summary')).toHaveValue('First');
+        await expect(form).not.toHaveAttribute('data-ui-form-dirty');
+    });
+
     test('what the browser puts back into a field was typed, and is not saved', async ({ page }) => {
         const { form, input } = parts(await open(page, 'no area'));
         await input('summary').evaluate((el: HTMLTextAreaElement) => { el.value = 'typed before'; });
@@ -916,6 +1170,30 @@ test.describe('platform.form says whether it holds changes nobody saved', () => 
             await expect(form).not.toHaveAttribute('data-ui-form-dirty');
         });
     }
+
+    test('what the page writes as the text of a field the server has, and one it writes over is gone', async ({ page }) => {
+        const { form, field, input, reset } = parts(await open(page, 'area', { labels: { reset: 'Undo' }, asks: true }));
+        const summary = await instance(field('summary'));
+        let next: Patch = { op: 'setText', target: { instance: summary, part: 'input' }, value: 'From the record' };
+        await answer(page, ({ semanticEvent }) => (semanticEvent === 'test.page.click' ? patches(next) : patches()));
+        await page.locator('#load').click();
+        await expect(input('summary')).toHaveValue('From the record');
+        await input('terms').check();
+        await expect(form).toHaveAttribute('data-ui-form-dirty', '');
+        await input('terms').uncheck();
+        await expect(form).not.toHaveAttribute('data-ui-form-dirty');
+        await input('summary').fill('Mine');
+        await expect(form).toHaveAttribute('data-ui-form-dirty', '');
+        await reset.click();
+        await expect(input('summary')).toHaveValue('From the record');
+
+        await input('summary').fill('Mine');
+        await expect(form).toHaveAttribute('data-ui-form-dirty', '');
+        next = { op: 'setText', target: { instance: summary }, value: 'Closed' };
+        await page.locator('#load').click();
+        await expect(field('summary')).toHaveText('Closed');
+        await expect(form).not.toHaveAttribute('data-ui-form-dirty');
+    });
 
     test('a field somebody is typing in keeps the text when the page draws it, and a reset gives what was drawn', async ({ page }) => {
         const { form, field, input, reset } = parts(await open(page, 'area', { which: 'lifecycle', labels: { reset: 'Undo' }, asks: true }));
@@ -970,14 +1248,14 @@ test.describe('platform.form says whether it holds changes nobody saved', () => 
         await expect(input('newsletter_email')).toHaveValue('lin@example.test');
     });
 
-    for (const outcome of ['ui-form:rejected', 'ui-form:invalid', 'ui-form:accepted']) {
-        test(`a form the page itself saves holds nothing, whatever became of its own submit: ${outcome}`, async ({ page }) => {
+    for (const [outcome, way] of ['ui-form:rejected', 'ui-form:invalid', 'ui-form:accepted'].flatMap((outcome) => WAYS.map((way) => [outcome, way] as const))) {
+        test(`a form the page itself saves holds nothing, whatever became of its own submit: ${outcome} ${way}`, async ({ page }) => {
             const { form, input, save } = parts(await open(page, 'area', { which: 'lifecycle', asks: true }));
             const target = { instance: await instance(form) };
             await answer(page, ({ semanticEvent }) => patches(...({
                 'platform.form.submit': [{ op: 'dispatch', target, value: outcome }],
                 'test.page.click': [{ op: 'dispatch', target, value: 'ui-form:accepted' }],
-            }[semanticEvent] ?? [])));
+            }[semanticEvent] ?? [])), way);
             await input('newsletter_email').fill('ada@example.test');
             await save.click();
             await expect(input('newsletter_email')).toBeEditable();

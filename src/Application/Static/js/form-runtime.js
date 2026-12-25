@@ -3,7 +3,7 @@
  * area it stands in adds to its own.
  *
  * It holds changes when a field has another value than the server has: the one it was drawn with, or
- * what was in it when a submit was accepted. A value typed and put back is no change, and a file
+ * what an accepted submit took along. A value typed and put back is no change, and a file
  * field without a file holds none. What the server puts into a field later it has as well, unless
  * it was asked in the form (a field was checked, a submit refused): that is still what was typed,
  * however the server writes it, and saved when the submit is.
@@ -23,6 +23,8 @@ const FORM = '[data-ui-component="platform.form"][data-ui-form-aggregate]';
 const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 // Nothing in it loads or runs: a place for a copy of a form.
 const elsewhere = document.implementation.createHTMLDocument('');
+// What was known of a form that is out of the page now: its root may be put back.
+const kept = new WeakMap();
 
 /**
  * The values the form's fields were drawn with. `form.reset()` does nothing in a document no window shows,
@@ -42,6 +44,7 @@ function drawnValues(root) {
 function fieldsOf(root) {
     return Array.from(root.querySelectorAll('[data-ui-field-name]'), (field) => ({
         name: field.getAttribute('data-ui-field-name'),
+        id: field.getAttribute('data-ui-component-instance-id'),
         input: field.querySelector('[data-ui-part="input"]'),
         verdict: field.querySelector('[data-ui-patch-target="validation-message"]'),
     })).filter(({ input }) => input);
@@ -63,12 +66,11 @@ mount(FORM, {
         const id = root.getAttribute('data-ui-component-instance-id');
         const status = () => form.querySelector(':scope > [data-ui-patch-target="form-status"]');
         const firstStatus = status()?.textContent ?? '';
-        // By the fields' names: what the server has; what the last submit took along, and that of the ones changed since.
-        let saved = {};
-        let sent = {};
-        let late = {};
+        // By the fields' names: what the server has, and what it will have if it accepts the submit it has not answered yet.
+        let { saved, sent } = kept.get(root) ?? { saved: {}, sent: null };
         // What the server is changing in the page now, the innermost first (a page may draw a part again as soon as
-        // it hears of another): whether in answer to a submit of this form, and what was in it before.
+        // it hears of another): what was in the form before, and what the change is an answer to. That is a 'submit' of
+        // this form, one of its fields, nothing known in it, or 'another' part of the page.
         const updates = [];
         let dirty = false;
         let planned = false;
@@ -142,28 +144,33 @@ mount(FORM, {
             if (name === 'reset') reset();
             if (name === 'cancel') root.dispatchEvent(new CustomEvent('ui-form:cancel', { bubbles: true }));
         });
-        ['input', 'change'].forEach((name) => ctx.on(root, name, ({ target }) => {
-            const field = target.closest('[data-ui-field-name]')?.getAttribute('data-ui-field-name');
-            if (!same(forms.values(root)[field], sent[field])) late[field] = sent[field];
-            look();
-        }));
+        ['input', 'change'].forEach((name) => ctx.on(root, name, look));
         // A submit is the one event a form sends of its own.
         ctx.on(document, 'semitexa:ui-event:dispatching', ({ detail: { captured } }) => {
-            if (captured.instanceId !== id) return;
-            sent = forms.values(root);
-            late = {};
+            if (captured.instanceId === id) sent = forms.values(root);
         });
-        ctx.on(document, 'semitexa:ui-update:before', ({ detail: { captured } }) => { updates.unshift({ ofSubmit: captured?.instanceId === id, before: contents() }); });
-        // Saved is what the answer has made of it, but for what was changed while the submit was on its way.
+        ctx.on(document, 'semitexa:ui-update:before', ({ detail: { captured } }) => {
+            const by = captured?.askedIn !== root ? 'another' : captured.askedBy === id ? 'submit' : fieldsOf(root).find((field) => field.id === captured.askedBy);
+            updates.unshift({ by, before: contents() });
+        });
+        // What the submit took along, as its answer has made it: whatever else is in a field by now came there while
+        // it was on its way. A page that saves the form in a way of its own has saved what is there.
         ctx.on(root, 'ui-form:accepted', () => {
-            saved = { ...forms.values(root), ...(updates[0]?.ofSubmit ? late : {}) };
+            saved = (updates[0]?.by === 'submit' && sent) || forms.values(root);
+            sent = null;
             // At once: the answer may leave the page next.
             tell();
         });
-        ctx.on(document, 'semitexa:ui-update:after', ({ detail: { captured, keptValues } }) => {
-            const { before } = updates.shift();
-            if (!keptValues && captured?.askedIn !== root) {
-                contents().forEach((now, i) => Object.keys(now).forEach((name) => { if (!same(now[name], before[i][name])) saved[name] = now[name]; }));
+        ctx.on(document, 'semitexa:ui-update:after', ({ detail: { keptValues } }) => {
+            const { by, before: [was, wasDrawn] } = updates.shift();
+            if (!keptValues) {
+                const [now, drawn] = contents();
+                Object.keys(now).forEach((name) => {
+                    const written = !same(now[name], was[name]);
+                    if (by === 'another' && (written || !same(drawn[name], wasDrawn[name]))) saved[name] = written ? now[name] : drawn[name];
+                    // What a field is told of itself is what was sent, if that was in it; what it fills in another was not.
+                    if (sent && written && (by === 'another' || by === 'submit' || (by?.name === name && same(was[name], sent[name])))) sent[name] = now[name];
+                });
             }
             addButtons();
             look();
@@ -181,6 +188,11 @@ mount(FORM, {
         look();
 
         // A form that is gone holds nothing.
-        return { destroy() { if (dirty) document.dispatchEvent(new CustomEvent('ui-form:dirty', { detail: { dirty: false } })); } };
+        return {
+            destroy() {
+                kept.set(root, { saved, sent });
+                if (dirty) document.dispatchEvent(new CustomEvent('ui-form:dirty', { detail: { dirty: false } }));
+            },
+        };
     },
 });

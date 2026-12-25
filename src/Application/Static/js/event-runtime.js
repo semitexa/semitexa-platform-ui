@@ -1013,6 +1013,7 @@ import { withCsrf, mount, envelope, hug } from 'platform-ui/core';
                 return resp.text().then(function (text) {
                     // The answer to THIS action ends its loading state.
                     endLoading(loading);
+                    answered(correlationId);
                     var parsed = null;
                     try { parsed = text ? JSON.parse(text) : null; } catch (parseErr) {
                         parsed = null;
@@ -1077,6 +1078,7 @@ import { withCsrf, mount, envelope, hug } from 'platform-ui/core';
                 });
             }).catch(function (err) {
                 endLoading(loading);
+                answered(correlationId);
                 rollBackOptimistic(optimistic, captured);
                 emitTransportEvent('semitexa:ui-event:failed', {
                     captured: captured,
@@ -1110,10 +1112,12 @@ import { withCsrf, mount, envelope, hug } from 'platform-ui/core';
     // verdict on what the field holds when it comes, and is dropped.
     //
     // By the page's stream an answer says only which question it answers, so
-    // the last ones are remembered.
+    // they are remembered: every one until HUG has answered it, and the last
+    // ones of those, whose patches may come by the stream later still.
     var RESETS = new WeakMap(); // form -> how many times it was reset
-    var ASKED = [];             // [{ id: correlationId, askedIn, form: a field's, resets }]
-    var ASKED_LIMIT = 50;
+    var ASKED = [];             // [{ id: correlationId, askedIn, askedBy: instance, form: a field's, resets }]
+    var ANSWERED = [];          // the same, oldest first
+    var ANSWERED_LIMIT = 50;
 
     document.addEventListener('reset', function (ev) {
         RESETS.set(ev.target, resetsOf(ev.target) + 1);
@@ -1127,14 +1131,25 @@ import { withCsrf, mount, envelope, hug } from 'platform-ui/core';
         var root = instanceRoot(captured.instanceId);
         captured.askedIn = root && root.closest('[data-ui-form-aggregate="1"][data-ui-component-instance-id]');
         if (!captured.askedIn) return;
+        captured.askedBy = captured.instanceId;
         var form = captured.component === 'platform.field' && captured.element ? captured.element.closest('form') : null;
-        ASKED.push({ id: correlationId, askedIn: captured.askedIn, form: form, resets: captured.resets });
-        if (ASKED.length > ASKED_LIMIT) ASKED.shift();
+        ASKED.push({ id: correlationId, askedIn: captured.askedIn, askedBy: captured.askedBy, form: form, resets: captured.resets });
+    }
+
+    /** HUG has answered it, or never will. */
+    function answered(correlationId) {
+        ASKED = ASKED.filter(function (asked) {
+            if (asked.id !== correlationId) return true;
+            ANSWERED.push(asked);
+            return false;
+        });
+        if (ANSWERED.length > ANSWERED_LIMIT) ANSWERED.shift();
     }
 
     /** The question an answer names, as it was asked. */
     function questionOf(correlationId) {
-        return ASKED.filter(function (asked) { return asked.id === correlationId; })[0] || { askedIn: null, form: null };
+        return ASKED.concat(ANSWERED).filter(function (asked) { return asked.id === correlationId; })[0]
+            || { askedIn: null, askedBy: null, form: null };
     }
 
     function overtakenByReset(correlationId) {
@@ -1360,7 +1375,7 @@ import { withCsrf, mount, envelope, hug } from 'platform-ui/core';
 
     function applyOnePatch(patch, captured, index) {
         var op = patch ? patch.op : null;
-        // A verdict on a field: no change of what is in it, and an answer has a few of them for each.
+        // A verdict on a field is no change of what is in it, and an answer has a few of them for each.
         if (op === 'setText' || op === 'setAttribute') return applyPatch(patch, captured, index);
         var redrawn = op === 'morph' && patch.target ? patch.target.instance : null;
         updatePage(captured, KEEP_VALUES[redrawn] === true, function () { applyPatch(patch, captured, index); });
@@ -1452,7 +1467,10 @@ import { withCsrf, mount, envelope, hug } from 'platform-ui/core';
                 }
                 break;
             case 'setText':
-                el.textContent = patch.value == null ? '' : String(patch.value);
+                var write = function () { el.textContent = patch.value == null ? '' : String(patch.value); };
+                // This text is no verdict: a textarea has it as its value, and fields that stand there give way to it.
+                if (el.matches('textarea') || el.querySelector('input, select, textarea')) updatePage(captured, false, write);
+                else write();
                 break;
             case 'setValue':
                 if (!('value' in el)) {
@@ -2632,7 +2650,9 @@ import { withCsrf, mount, envelope, hug } from 'platform-ui/core';
         var pseudoCaptured = componentInstanceId !== null
             ? { instanceId: componentInstanceId, source: 'sse-canonical' }
             : { source: 'sse-canonical' };
-        pseudoCaptured.askedIn = questionOf(parsed.correlationId).askedIn;
+        var question = questionOf(parsed.correlationId);
+        pseudoCaptured.askedIn = question.askedIn;
+        pseudoCaptured.askedBy = question.askedBy;
         applyOnePatchForSse(patch, pseudoCaptured, 0);
     }
 

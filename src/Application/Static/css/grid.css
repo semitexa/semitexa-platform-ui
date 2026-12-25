@@ -7,8 +7,9 @@
  */
 @layer platform-ui.primitives {
     [data-ui-grid-filters-toggle] { display: none; }
+    [data-ui-grid-v2] { container-name: ui-grid; }
 
-    @container ui-zones (min-width: 0) {
+    @container ui-grid (min-width: 0) {
         [data-ui-grid-v2]:is([ui-fill] > *, [ui-fill] > :only-child > *) {
             & [data-ui-grid-empty] {
                 align-items: center;
@@ -38,7 +39,7 @@
     }
 
     /* As narrow as a phone: the search stays, the other filters open by a button. */
-    @container ui-zones (max-width: 40rem) {
+    @container ui-grid (max-width: 40rem) {
         [data-ui-grid-v2]:is([ui-fill] > *, [ui-fill] > :only-child > *) {
             & [data-ui-grid-filters-toggle] { display: inline-flex; align-items: center; }
             & [data-ui-grid-form]:has(> [data-ui-grid-filters-toggle]) {

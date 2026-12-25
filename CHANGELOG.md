@@ -20,9 +20,11 @@ next release tag. This file is machine-read by `update:changelog` and the OS
 - A form says whether it holds changes nobody saved: `data-ui-form-dirty` on its root, and
   `ui-form:dirty` when that changes. After a submit the server accepted, and after a reset, it holds
   none. What your handler puts into a field in answer to something asked in the form (a field was
-  checked, a submit refused) still counts as typed; put there for any other reason it is saved.
+  checked, a submit refused) still counts as typed; put there for any other reason, also by a
+  listener of yours to an event the server dispatched, it is saved.
 - `semitexa:ui-update:before` and `semitexa:ui-update:after` on `document` stand around every change
-  the server makes to the page that can reach a field: not around a text or an attribute it sets.
+  the server makes to the page that can reach a field: not around an attribute it sets, nor a text,
+  unless that is a textarea's or replaces fields.
 - `--fill-margin` on an area takes it to the edges of a page that pads itself, and
   `ui-zone="middle" ui-fill` makes the middle of one an area of its own: a page with a top and a
   bottom around a grid or a form that fills the rest.
@@ -32,6 +34,8 @@ next release tag. This file is machine-read by `update:changelog` and the OS
   your own that names them as children of the form's root needs that step.
 - A grid and a form side by side in an area are both parts of the page; before, the grid filled what
   the form left. Say `main: true` for the form the page is about, or give the grid an area of its own.
+- An area has no container name of its own any more (`@container ui-zones`). A grid or a form that
+  fills one is a container you can ask by its name: `@container ui-grid (…)`, `@container ui-form (…)`.
 
 ## 2026.12.25.0702 — 2026-12-25
 
