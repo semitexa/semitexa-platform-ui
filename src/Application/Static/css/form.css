@@ -1,0 +1,34 @@
+/*
+ * platform.form in an area it fills (css/zones.css): its title is the top, what it says of a submit
+ * stays under it, its buttons are the bottom, and the fields scroll between them.
+ *
+ * What the area adds to its buttons (js/form-runtime.js) is seen only there.
+ */
+@layer platform-ui.primitives {
+    [data-ui-form-button] { display: none; }
+    [data-ui-component="platform.form"], [data-ui-form-submit-row] { container-name: ui-form; }
+
+    [data-ui-component="platform.form"]:is([ui-fill] > *, [ui-fill] > :only-child > *) {
+        --zone-padding: var(--ui-space-2) var(--ui-space-4);
+        & > [ui-zone="top"] { --zone-padding: var(--ui-space-3) var(--ui-space-4); }
+        &[ui-state="invalid"] > form > [data-ui-patch-target="form-status"] { color: var(--ui-state-danger); }
+
+        @container ui-form (min-width: 0) {
+            & > form > [data-ui-form-fields] { padding: var(--ui-space-4); }
+            & > form > [data-ui-form-submit-row] > [data-ui-form-button] {
+                display: inline-flex;
+                /* Away from the one that saves. */
+                &[data-ui-form-button="reset"] { margin-inline-end: auto; }
+            }
+        }
+
+        /* In an area that has no button to save with; and a bottom with none at all is not there. */
+        &:is([ui-form-save="none"] > *, [ui-form-save="none"] > :only-child > *) {
+            @container ui-form (min-width: 0) {
+                & > form > [data-ui-form-submit-row] > [type="submit"],
+                & > form > [data-ui-form-submit-row]:not(:has(> [data-ui-form-button])) { display: none; }
+            }
+            &[ui-zones="main"] > form > [data-ui-form-submit-row]:not(:has(> [data-ui-form-button])) { display: none; }
+        }
+    }
+}

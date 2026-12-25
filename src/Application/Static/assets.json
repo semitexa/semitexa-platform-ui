@@ -60,6 +60,11 @@
       "position": "head",
       "priority": 43
     },
+    "css/form.css": {
+      "scope": "page",
+      "position": "head",
+      "priority": 43
+    },
     "js/ui-core.js": {
       "scope": "global",
       "position": "body",
@@ -99,6 +104,14 @@
       "scope": "global",
       "position": "head",
       "priority": 43
+    },
+    "js/form-runtime.js": {
+      "scope": "page",
+      "position": "body",
+      "priority": 71,
+      "attributes": {
+        "type": "module"
+      }
     },
     "js/grid-runtime-v2.js": {
       "scope": "page",

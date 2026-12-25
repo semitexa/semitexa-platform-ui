@@ -432,7 +432,7 @@ import { withCsrf, openFeedChannel, mount, wordsOf as wordsIn } from 'platform-u
         // Where the grid fills an area (css/zones.css) the rows scroll, so the keyboard has to reach
         // them. That may begin or end while the page is open: a grid beside it is hidden or shown.
         var filling = new ResizeObserver(function () {
-            var fills = getComputedStyle(root).containerName === 'ui-zones';
+            var fills = getComputedStyle(root).containerType === 'inline-size';
             [['tabindex', '0'], ['role', 'region'], ['aria-label', word('rows', 'Rows')]].forEach(function (says) {
                 if (fills) refs.scroll.setAttribute(says[0], says[1]); else refs.scroll.removeAttribute(says[0]);
             });

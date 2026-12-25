@@ -289,8 +289,10 @@ import { withCsrf, mount, envelope, hug } from 'platform-ui/core';
                 value: extractValue(partEl, ev),
                 originalEvent: ev,
                 element: partEl,
-                // Asked now: by the time the answer arrives the rows may be gone.
+                // Asked now: by the time the answer arrives the rows may be gone,
+                // and the form reset.
                 repeated: partRepeats(rootEl, entry.p),
+                resets: resetsOf(partEl.closest('form')),
                 manifestVersion: manifest.v
             };
 
@@ -458,6 +460,8 @@ import { withCsrf, mount, envelope, hug } from 'platform-ui/core';
      *       `semitexa:ui-event:dispatching`  (before fetch)
      *       `semitexa:ui-event:dispatched`   (on 2xx)
      *       `semitexa:ui-event:failed`       (on non-2xx or thrown)
+     *       `semitexa:ui-update:before|after` (around each change the server makes
+     *                                          that can reach a field, see updatePage)
      *       `semitexa:ui-patch:applied`      (one per successfully applied patch)
      *       `semitexa:ui-patch:failed`       (one per patch that could not apply)
      */
@@ -989,6 +993,7 @@ import { withCsrf, mount, envelope, hug } from 'platform-ui/core';
                 return;
             }
 
+            var question = rememberAsked(captured, correlationId);
             emitTransportEvent('semitexa:ui-event:dispatching', {
                 captured: captured,
                 dispatchId: dispatchId,
@@ -1012,6 +1017,7 @@ import { withCsrf, mount, envelope, hug } from 'platform-ui/core';
                     try { parsed = text ? JSON.parse(text) : null; } catch (parseErr) {
                         parsed = null;
                     }
+                    answered(question, resp.ok && parsed ? parsed.streamedPatchCount || 0 : Infinity);
                     if (resp.ok) {
                         emitTransportEvent('semitexa:ui-event:dispatched', {
                             captured: captured,
@@ -1020,6 +1026,7 @@ import { withCsrf, mount, envelope, hug } from 'platform-ui/core';
                             status: resp.status,
                             response: parsed
                         });
+                        if (overtakenByReset(question)) return;
                         applyResponsePatches(parsed, captured);
                         // Client-local form-level aggregate. Reads the
                         // validation state the server already returned
@@ -1071,6 +1078,7 @@ import { withCsrf, mount, envelope, hug } from 'platform-ui/core';
                 });
             }).catch(function (err) {
                 endLoading(loading);
+                answered(question, Infinity);
                 rollBackOptimistic(optimistic, captured);
                 emitTransportEvent('semitexa:ui-event:failed', {
                     captured: captured,
@@ -1091,6 +1099,68 @@ import { withCsrf, mount, envelope, hug } from 'platform-ui/core';
         };
         attachedTransports.push(entry);
         return entry.detach;
+    }
+
+    // ---- Questions asked in a form -----------------------------------------
+    //
+    // A field's event, or the form's own, takes along what is typed in the
+    // form (collectFormValuesSnapshot). So what the server draws in answer can
+    // be just that, and not what it has: `captured.askedIn` is the form's root.
+    //
+    // A person who leaves a field by pressing Reset asks what is wrong with
+    // its value and takes the value back at once: the verdict on it is no
+    // verdict on what the field holds when it comes, and is dropped.
+    //
+    // By the page's stream a patch says only which question it answers, so a
+    // question is remembered until HUG has answered it and as many patches as
+    // that answer announced have come by the stream, before it or after. One
+    // whose patches never come (the stream broke) stays with the page.
+    var RESETS = new WeakMap(); // form -> how many times it was reset
+    var ASKED = [];             // [{ id: correlationId, askedIn, askedBy: instance, form: a field's, resets, came: patches, of: how many }], oldest first
+
+    document.addEventListener('reset', function (ev) {
+        RESETS.set(ev.target, resetsOf(ev.target) + 1);
+    }, true);
+
+    function resetsOf(form) {
+        return (form && RESETS.get(form)) || 0;
+    }
+
+    /** One that was not asked in a form. */
+    function askedElsewhere() {
+        return { askedIn: null, askedBy: null, form: null, came: 0, of: null };
+    }
+
+    function rememberAsked(captured, correlationId) {
+        var root = instanceRoot(captured.instanceId);
+        captured.askedIn = root && root.closest('[data-ui-form-aggregate="1"][data-ui-component-instance-id]');
+        if (!captured.askedIn) return askedElsewhere();
+        captured.askedBy = captured.instanceId;
+        var form = captured.component === 'platform.field' && captured.element ? captured.element.closest('form') : null;
+        ASKED.push({ id: correlationId, askedIn: captured.askedIn, askedBy: captured.askedBy, form: form, resets: captured.resets, came: 0, of: null });
+        return ASKED[ASKED.length - 1];
+    }
+
+    /** HUG has answered it, or never will: the page's stream brings `streamed` patches, Infinity when nobody can say. */
+    function answered(asked, streamed) {
+        if (asked.of === null) asked.of = streamed;
+        forgetTheDone();
+    }
+
+    /** The question a patch names that has just come by the stream. */
+    function questionOf(correlationId) {
+        var asked = ASKED.filter(function (one) { return one.id === correlationId; })[0] || askedElsewhere();
+        asked.came++;
+        forgetTheDone();
+        return asked;
+    }
+
+    function forgetTheDone() {
+        ASKED = ASKED.filter(function (asked) { return asked.of === null || asked.came < asked.of; });
+    }
+
+    function overtakenByReset(asked) {
+        return asked.form !== null && asked.resets !== resetsOf(asked.form);
     }
 
     // ---- Expired event contexts --------------------------------------------
@@ -1279,6 +1349,23 @@ import { withCsrf, mount, envelope, hug } from 'platform-ui/core';
         }
     }
 
+    /**
+     * Told before and after whatever the server changes in the page that can
+     * reach a field, a patch or a component drawn again, so that whoever keeps
+     * a state of its own about it can compare (js/form-runtime.js). `captured`
+     * is the question it answers, if any; `keptValues`: drawn again from the
+     * props of its first draw, with what the visitor typed left in it.
+     */
+    function updatePage(captured, keptValues, update) {
+        var detail = { captured: captured, keptValues: keptValues };
+        emitTransportEvent('semitexa:ui-update:before', detail);
+        try {
+            update();
+        } finally {
+            emitTransportEvent('semitexa:ui-update:after', detail);
+        }
+    }
+
     function isArray(v) {
         return Array.isArray ? Array.isArray(v) : Object.prototype.toString.call(v) === '[object Array]';
     }
@@ -1293,6 +1380,14 @@ import { withCsrf, mount, envelope, hug } from 'platform-ui/core';
     }
 
     function applyOnePatch(patch, captured, index) {
+        var op = patch ? patch.op : null;
+        // A verdict on a field is no change of what is in it, and an answer has a few of them for each.
+        if (op === 'setText' || op === 'setAttribute') return applyPatch(patch, captured, index);
+        var redrawn = op === 'morph' && patch.target ? patch.target.instance : null;
+        updatePage(captured, KEEP_VALUES[redrawn] === true, function () { applyPatch(patch, captured, index); });
+    }
+
+    function applyPatch(patch, captured, index) {
         if (!patch || typeof patch !== 'object') {
             return failPatch(patch, captured, index, 'patch_not_object');
         }
@@ -1378,7 +1473,10 @@ import { withCsrf, mount, envelope, hug } from 'platform-ui/core';
                 }
                 break;
             case 'setText':
-                el.textContent = patch.value == null ? '' : String(patch.value);
+                var write = function () { el.textContent = patch.value == null ? '' : String(patch.value); };
+                // This text is no verdict: a textarea has it as its value, and fields that stand there give way to it.
+                if (el.matches('textarea') || el.querySelector('input, select, textarea')) updatePage(captured, false, write);
+                else write();
                 break;
             case 'setValue':
                 if (!('value' in el)) {
@@ -1837,6 +1935,11 @@ import { withCsrf, mount, envelope, hug } from 'platform-ui/core';
             return null;
         }
 
+        return formValues(formRoot);
+    }
+
+    /** The current value of every named field in a form: what a submit sends. */
+    function formValues(formRoot) {
         var snapshot = {};
         var fields = formRoot.querySelectorAll('[data-ui-field-name]');
         for (var i = 0; i < fields.length; i++) {
@@ -2549,9 +2652,13 @@ import { withCsrf, mount, envelope, hug } from 'platform-ui/core';
         if (patch === null) {
             return;
         }
+        var question = questionOf(parsed.correlationId);
+        if (overtakenByReset(question)) return;
         var pseudoCaptured = componentInstanceId !== null
             ? { instanceId: componentInstanceId, source: 'sse-canonical' }
             : { source: 'sse-canonical' };
+        pseudoCaptured.askedIn = question.askedIn;
+        pseudoCaptured.askedBy = question.askedBy;
         applyOnePatchForSse(patch, pseudoCaptured, 0);
     }
 
@@ -2725,13 +2832,16 @@ import { withCsrf, mount, envelope, hug } from 'platform-ui/core';
         },
         forms: {
             snapshot: formAggregateSnapshot,
-            reset: formAggregateReset
+            reset: formAggregateReset,
+            values: formValues
         },
         // Morph an element into freshly rendered HTML in place (focus, caret,
         // an open dialog survive): the island runtime's re-render.
         morph: function (from, to) {
-            morphElement(from, to);
-            scan(document);
+            updatePage(null, false, function () {
+                morphElement(from, to);
+                scan(document);
+            });
         }
     });
 

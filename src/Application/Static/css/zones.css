@@ -3,25 +3,58 @@
  * It has three zones, from edge to edge: a top and a bottom that stay, and a middle, all that scrolls.
  *
  * Which is which a component says itself: `ui-zones` on its root, and `ui-zone` with "top", "middle"
- * or "bottom" on the parts right in it. The area knows nothing else about it, and outside of one the
- * words do nothing: the component is a part of a page that scrolls.
+ * or "bottom" on the parts right in it, or right in its <form>. A "notice", such as what a form says
+ * of a submit, stays under the top and takes no room while it is empty. The area knows nothing else
+ * about it, and outside of one the words do nothing: the component is a part of a page that scrolls.
  *
- * `--fill-height` on the area is how high it is; without it, as high as its parent. What else is
- * there, a heading say, stays above or under the component. An area too low for all of it scrolls
- * whole.
+ * The value of `ui-zones` says what may stand beside the component:
+ *   (none)   anything but another component: a heading, a note (a table);
+ *   "alone"  headings and lines of text; beside anything more it is a part of the page (a form);
+ *   "main"   anything: the area scrolls whole, and the notice and the bottom of this one stay at its
+ *            edges (the form a window is about, among facts, sections and other forms).
+ *
+ * `--fill-height` on the area is how high it is; without it, as high as its parent. `--fill-margin`
+ * on it is its margin once it is filled: a negative one takes it to the edges of a page that pads
+ * itself. What else is there, a heading say, stays above or under the component. An area too low for
+ * all of it scrolls whole. `--zone-padding` is what a component pads its top, notice and bottom with.
+ *
+ * A middle may be an area itself, `ui-zone="middle" ui-fill`: a frame, such as a page with a top and a
+ * bottom of its own, around what fills the middle or scrolls there.
  *
  * The component stands right in the area, or right in the one element that is all of it (a page's
- * wrapper with a heading and dialogs). Two side by side, both shown, or one deeper in the page, are
- * parts of a page. A component that looks different in an area asks for the container `ui-zones`.
+ * wrapper with a heading and dialogs). Two side by side, both shown and none of them "main", or one
+ * deeper in the page, are parts of a page.
+ *
+ * What fills an area is a container (`inline-size`). A component that looks different there gives its
+ * root, and its bottom if it may be "main", a `container-name` of its own and asks for that one: by a
+ * name they all had it would find the container of whatever it stands in.
  */
+
+/* Said of one area, and not of an area inside it. */
+@property --fill-height { syntax: "*"; inherits: false; }
+@property --fill-margin { syntax: "*"; inherits: false; }
+
 @layer platform-ui.primitives {
-    [ui-fill]:has(> [ui-zones], > :only-child > [ui-zones]):not(:has(
-        > [ui-zones]:not([hidden]) ~ [ui-zones]:not([hidden]),
-        > :only-child > [ui-zones]:not([hidden]) ~ [ui-zones]:not([hidden])
-    )) {
+    [ui-fill]:has(> [ui-zones], > :only-child > [ui-zones]):not(
+        :has(
+            > [ui-zones]:not([hidden]) ~ [ui-zones]:not([hidden]),
+            > :only-child > [ui-zones]:not([hidden]) ~ [ui-zones]:not([hidden]),
+            > [ui-zones="main"]:not([hidden]),
+            > :only-child > [ui-zones="main"]:not([hidden])
+        ),
+        :has(> [ui-zones="alone"]:not([hidden])):has(> :not(
+            [ui-zones], h1, h2, h3, h4, h5, h6, header, p, [role="alert"], [role="status"],
+            [hidden], dialog, [popover], meta, link, style, script, template, noscript
+        )),
+        :has(> :only-child > [ui-zones="alone"]:not([hidden])):has(> :only-child > :not(
+            [ui-zones], h1, h2, h3, h4, h5, h6, header, p, [role="alert"], [role="status"],
+            [hidden], dialog, [popover], meta, link, style, script, template, noscript
+        ))
+    ) {
         display: flex;
         flex-direction: column;
         height: var(--fill-height, 100%);
+        margin: var(--fill-margin, revert-layer);
         padding: 0;
         overflow: auto;
         /* On paper all of it is there. */
@@ -33,40 +66,103 @@
             flex: 1 0 auto;
         }
 
-        /* A heading or a notice beside it keeps off the edges its zones go to: at the sides, and the
-           first and the last thing seen there above and below. */
+        /* A heading or a notice beside it keeps off the edges its zones go to, whatever margin it says
+           itself: at the sides, and the first and the last thing seen there above and below. */
         &, & > :only-child:has(> [ui-zones]) {
             & > :not([ui-zones], :has(> [ui-zones]), dialog, [popover]) {
-                margin-inline: var(--ui-space-4);
-                &:not(:not(meta, script, dialog, [popover]) ~ *) { margin-block-start: var(--ui-space-4); }
-                &:not(:has(~ :not(meta, script, dialog, [popover]))) { margin-block-end: var(--ui-space-4); }
+                flex-shrink: 0;
+                margin-inline: var(--ui-space-4) !important;
+                &:not(:not(meta, script, dialog, [popover]) ~ *) { margin-block-start: var(--ui-space-4) !important; }
+                &:not(:has(~ :not(meta, script, dialog, [popover]))) { margin-block-end: var(--ui-space-4) !important; }
             }
         }
 
         & > [ui-zones], & > :only-child > [ui-zones] {
-            container: ui-zones / inline-size;
+            container-type: inline-size;
             display: flex;
             flex-direction: column;
             flex: 1 0 auto;
             gap: 0;
 
-            & > [ui-zone] { border-width: 0; border-radius: 0; }
-            & > :is([ui-zone="top"], [ui-zone="bottom"]) {
-                background: var(--ui-surface-panel);
-                &:not([sx-padding]) { padding: var(--ui-space-2) var(--ui-space-3); }
+            &, & > form:has(> [ui-zone]) {
+                & > [ui-zone] { border-width: 0; border-radius: 0; }
+                & > :is([ui-zone="top"], [ui-zone="notice"], [ui-zone="bottom"]) {
+                    background: var(--ui-surface-panel);
+                    &:not([sx-padding]) { padding: var(--zone-padding, var(--ui-space-2) var(--ui-space-3)); }
+                }
+                & > :is([ui-zone="top"], [ui-zone="notice"]) { order: -1; border-block-end: 1px solid var(--ui-border-subtle); }
+                & > [ui-zone="notice"]:empty { min-height: 0 !important; padding: 0; border: 0; }
+                /* The bottom stays there while the middle is not drawn yet. */
+                & > [ui-zone="bottom"] { margin-block-start: auto; border-block-start: 1px solid var(--ui-border-subtle); }
+                /* All that is left, and never so little that nothing is seen of it. A height of 0 to grow
+                   from, not `flex: 1 1 0`: a bundle's minifier makes it 0%, which in a column of no set
+                   height is everything there is to scroll. */
+                & > [ui-zone="middle"] {
+                    flex: 1 1 auto;
+                    height: 0;
+                    min-height: 12rem;
+                    overflow: auto;
+                    @media print { height: auto; overflow: visible; }
+                }
             }
-            & > [ui-zone="top"] { border-block-end: 1px solid var(--ui-border-subtle); }
-            /* The bottom stays there while the middle is not drawn yet. */
-            & > [ui-zone="bottom"] { margin-block-start: auto; border-block-start: 1px solid var(--ui-border-subtle); }
-            /* All that is left, and never so little that nothing is seen of it. A height of 0 to grow
-               from, not `flex: 1 1 0`: a bundle's minifier makes it 0%, which in a column of no set
-               height is everything there is to scroll. */
-            & > [ui-zone="middle"] {
-                flex: 1 1 auto;
-                height: 0;
-                min-height: 12rem;
-                overflow: auto;
-                @media print { height: auto; overflow: visible; }
+            & > form:has(> [ui-zone]) { display: contents; }
+        }
+    }
+
+    /* The main one: all of the area scrolls. The box of the component is gone, so its notice and its
+       bottom stand in the area as everything else there: the first, and the last. */
+    [ui-fill]:has(> [ui-zones="main"]:not([hidden]), > :only-child > [ui-zones="main"]:not([hidden])) {
+        height: var(--fill-height, 100%);
+        margin: var(--fill-margin, revert-layer);
+        padding: 0 var(--ui-space-4);
+        overflow: auto;
+        /* What the keyboard reaches does not stop under the two. */
+        scroll-padding-block: 3rem 4.5rem;
+        @media print { height: auto; overflow: visible; }
+
+        & > :only-child:has(> [ui-zones="main"]) { flex: 1 0 auto; }
+
+        &, & > :only-child:has(> [ui-zones="main"]) {
+            display: flex;
+            flex-direction: column;
+            &:not([sx-gap]) { gap: var(--ui-space-4); }
+            & > :not([ui-zones="main"]) { flex-shrink: 0; }
+
+            /* The room above the first and under the last is a gap, to the notice (an empty one is as
+               good), to the bottom, or to nothing. A padding would do, but browsers keep what stays at
+               an edge off it by the padding, and the standard does not. */
+            &:has(> [ui-zones="main"]) {
+                &:not(:has(> [ui-zones="main"] > [ui-zone="notice"], > [ui-zones="main"] > form > [ui-zone="notice"]))::before,
+                &:not(:has(> [ui-zones="main"] > [ui-zone="bottom"], > [ui-zones="main"] > form > [ui-zone="bottom"]))::after { content: ""; }
+            }
+
+            & > [ui-zones="main"]:not([hidden], [ui-zones="main"]:not([hidden]) ~ *) {
+                &, & > form:has(> [ui-zone]) {
+                    display: contents;
+                    & > * { flex-shrink: 0; }
+
+                    & > :is([ui-zone="notice"], [ui-zone="bottom"]) {
+                        position: sticky;
+                        z-index: var(--ui-z-component-sticky);
+                        margin-inline: calc(-1 * var(--ui-space-4));
+                        background: var(--ui-surface-panel);
+                        &:not([sx-padding]) { padding: var(--ui-space-2) var(--ui-space-4); }
+                        @media print { position: static; }
+                    }
+                    & > [ui-zone="notice"] {
+                        inset-block-start: 0;
+                        order: -1;
+                        border-block-end: 1px solid var(--ui-border-subtle);
+                        &:empty { min-height: 0 !important; padding: 0; border: 0; }
+                    }
+                    & > [ui-zone="bottom"] {
+                        container-type: inline-size;
+                        inset-block-end: 0;
+                        order: 1;
+                        margin-block-start: auto;
+                        border-block-start: 1px solid var(--ui-border-subtle);
+                    }
+                }
             }
         }
     }
