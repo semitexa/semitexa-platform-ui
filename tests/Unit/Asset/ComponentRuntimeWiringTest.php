@@ -42,6 +42,7 @@ final class ComponentRuntimeWiringTest extends TestCase
      */
     private const WIRING = [
         'grid-v2.html.twig' => ['platform-ui:js:grid-runtime-v2', 'platform-ui:css:zones', 'platform-ui:css:grid'],
+        'form.html.twig' => ['platform-ui:js:form-runtime', 'platform-ui:css:zones', 'platform-ui:css:form'],
         'collab-form.html.twig' => ['platform-ui:js:form-collab-runtime'],
         'calendar.html.twig' => ['platform-ui:js:calendar-runtime', 'platform-ui:css:calendar'],
         'date-field.html.twig' => ['platform-ui:js:date-field-runtime', 'platform-ui:css:date-field'],

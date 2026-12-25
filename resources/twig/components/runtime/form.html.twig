@@ -44,6 +44,10 @@
  # Caller component props (all optional unless noted):
  #   title                  — short heading.
  #   description            — muted paragraph beneath the title.
+ #   main                   — the form a page or a window is about, beside
+ #                            other content or other forms (default false):
+ #                            in an area (css/zones.css) its buttons are the
+ #                            area's bottom.
  #   showStatus             — render the form-status target (default true).
  #   statusInitialMessage   — text inside form-status before any
  #                            interaction (default "No fields validated yet.").
@@ -77,6 +81,11 @@
  #                            validation succeeds. Unknown / unsafe
  #                            names throw at render time.
  # Slots: content.
+ #
+ # Zones: in an area it fills (an element with `ui-fill`, css/zones.css) its
+ # title is the top, its status line stays under it, its buttons are the
+ # bottom, and only the fields scroll. js/form-runtime.js says whether it holds
+ # changes nobody saved.
  #
  # Auto-derivation render order:
  #
@@ -116,10 +125,12 @@
     {%- set _ui_submit_cfg = _ui_submit_cfg|merge({'s': _ui_submit_csrf}) -%}
 {%- endif -%}
 {%- set _ui_event_config = _ui_submit_cfg is empty ? {} : {'form.submit': _ui_submit_cfg} -%}
+{{- asset_require('platform-ui:js:form-runtime') }}{{ asset_require('platform-ui:css:zones') }}{{ asset_require('platform-ui:css:form') -}}
 <div
     data-ui-component="platform.form"
     data-ui-component-instance-id="{{ _ui_instance }}"
     data-ui-form-aggregate="1"
+    ui-zones="{{ main|default(false) ? 'main' : 'alone' }}"
     ui-component="form"
     sx-layout="stack"
     sx-gap="4"
@@ -127,11 +138,11 @@
     {%- if busy|default(false) %} aria-busy="true"{% endif %}
     {%- if ariaLabel|default(null) %} aria-label="{{ ariaLabel }}"{% endif %}
 >
-    {% if title|default(null) %}
-        <h2 ui-text="title" style="font-size:1.25rem;margin:0;">{{ title }}</h2>
-    {% endif %}
-    {% if description|default(null) %}
-        <p ui-text="muted" style="margin:0;max-width:42rem;">{{ description }}</p>
+    {% if title|default(null) or description|default(null) %}
+        <div ui-zone="top" sx-layout="stack" sx-gap="4">
+            {% if title|default(null) %}<h2 ui-text="title" style="font-size:1.25rem;margin:0;">{{ title }}</h2>{% endif %}
+            {% if description|default(null) %}<p ui-text="muted" style="margin:0;max-width:42rem;">{{ description }}</p>{% endif %}
+        </div>
     {% endif %}
 
     <form
@@ -142,13 +153,14 @@
         sx-layout="stack"
         sx-gap="4"
     >
-        <div data-ui-form-fields sx-layout="stack" sx-gap="3">
+        <div data-ui-form-fields ui-zone="middle" sx-layout="stack" sx-gap="3">
             {{ _ui_content_html|raw }}
         </div>
 
         {% if showStatus ?? true %}
             <div
                 data-ui-patch-target="form-status"
+                ui-zone="notice"
                 aria-live="polite"
                 role="status"
                 ui-text="muted"
@@ -157,7 +169,7 @@
         {% endif %}
 
         {% if showSubmit ?? false %}
-            <div sx-layout="cluster" sx-gap="3" sx-justify="end" data-ui-form-submit-row>
+            <div ui-zone="bottom" sx-layout="cluster" sx-gap="3" sx-justify="end" data-ui-form-submit-row>
                 {{ primitive('button', {
                     text: submitText|default('Submit'),
                     type: 'submit',

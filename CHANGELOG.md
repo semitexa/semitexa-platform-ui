@@ -5,6 +5,34 @@ Changes to `semitexa/platform-ui` that a consuming application can notice. Secti
 next release tag. This file is machine-read by `update:changelog` and the OS
 "What's new" surface — keep entries short and operator-facing.
 
+## Unreleased
+
+### Added
+- `platform.form` fills an area too. Alone in an element that says `ui-fill`, but for headings and
+  lines of text, it keeps its title and what it says of a submit at the top and its buttons at the
+  bottom, and only its fields scroll. Beside anything more it is a part of the page, as it was: say
+  `main: true` for the one form the page is about, and its buttons and its status stay at the edges
+  of the area while all of the page scrolls between them.
+- The area names what else stands beside a form's own button: `ui-form-reset="Reset"`,
+  `ui-form-cancel="Cancel"`; `ui-form-save="none"` hides the button that saves. Reset gives the
+  fields the values that are saved. Cancel only tells, `ui-form:cancel`: closing is up to whoever
+  opened the form.
+- A form says whether it holds changes nobody saved: `data-ui-form-dirty` on its root, and
+  `ui-form:dirty` when that changes. After a submit the server accepted, and after a reset, it holds
+  none. What your handler puts into a field in answer to something asked in the form (a field was
+  checked, a submit refused) still counts as typed; put there for any other reason it is saved.
+- `semitexa:ui-update:before` and `semitexa:ui-update:after` on `document` stand around every change
+  the server makes to the page that can reach a field: not around a text or an attribute it sets.
+- `--fill-margin` on an area takes it to the edges of a page that pads itself, and
+  `ui-zone="middle" ui-fill` makes the middle of one an area of its own: a page with a top and a
+  bottom around a grid or a form that fills the rest.
+
+### Changed
+- The title and the description of `platform.form` stand in one element, `[ui-zone="top"]`: CSS of
+  your own that names them as children of the form's root needs that step.
+- A grid and a form side by side in an area are both parts of the page; before, the grid filled what
+  the form left. Say `main: true` for the form the page is about, or give the grid an area of its own.
+
 ## 2026.12.25.0702 — 2026-12-25
 
 ### Added

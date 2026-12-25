@@ -96,6 +96,7 @@ use Semitexa\Ssr\Attribute\AsComponent;
         new UiProp('title', nullable: true),
         new UiProp('description', nullable: true, description: 'Muted text under the title.'),
         new UiProp('ariaLabel', nullable: true, description: 'Accessible name when there is no visible title.'),
+        new UiProp('main', UiPropType::Boolean, default: false, description: 'The form a page or a window is about, beside other content: its buttons stay at the bottom of the area it stands in.'),
         new UiProp('showStatus', UiPropType::Boolean, default: true, description: 'Render the live form-status line.'),
         new UiProp('statusInitialMessage', nullable: true, description: 'Status text before any interaction (default "No fields validated yet.").'),
         new UiProp('showSubmit', UiPropType::Boolean, default: false),

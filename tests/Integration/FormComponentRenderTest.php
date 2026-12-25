@@ -405,6 +405,23 @@ final class FormComponentRenderTest extends TestCase
         );
     }
 
+    /** The parts css/zones.css lays over the zones of an area it fills, and what may stand beside it there. */
+    #[Test]
+    public function it_names_the_zones_its_parts_are(): void
+    {
+        $zones = function (array $props): array {
+            $html = $this->renderForm($props);
+            preg_match('/ ui-zones="(\w+)"/', $html, $beside);
+            preg_match_all('/ ui-zone="(\w+)"/', $html, $parts);
+
+            return [$beside[1] ?? null, ...$parts[1]];
+        };
+
+        self::assertSame(['alone', 'top', 'middle', 'notice', 'bottom'], $zones(['title' => 'Order 7', 'showSubmit' => true]));
+        self::assertSame(['main', 'top', 'middle', 'notice', 'bottom'], $zones(['description' => 'Paid.', 'showSubmit' => true, 'main' => true]));
+        self::assertSame(['alone', 'middle'], $zones(['showStatus' => false, 'main' => false]));
+    }
+
     #[Test]
     public function form_renders_title_and_description_when_provided(): void
     {

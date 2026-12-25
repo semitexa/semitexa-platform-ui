@@ -289,8 +289,10 @@ import { withCsrf, mount, envelope, hug } from 'platform-ui/core';
                 value: extractValue(partEl, ev),
                 originalEvent: ev,
                 element: partEl,
-                // Asked now: by the time the answer arrives the rows may be gone.
+                // Asked now: by the time the answer arrives the rows may be gone,
+                // and the form reset.
                 repeated: partRepeats(rootEl, entry.p),
+                resets: resetsOf(partEl.closest('form')),
                 manifestVersion: manifest.v
             };
 
@@ -458,6 +460,8 @@ import { withCsrf, mount, envelope, hug } from 'platform-ui/core';
      *       `semitexa:ui-event:dispatching`  (before fetch)
      *       `semitexa:ui-event:dispatched`   (on 2xx)
      *       `semitexa:ui-event:failed`       (on non-2xx or thrown)
+     *       `semitexa:ui-update:before|after` (around each change the server makes
+     *                                          that can reach a field, see updatePage)
      *       `semitexa:ui-patch:applied`      (one per successfully applied patch)
      *       `semitexa:ui-patch:failed`       (one per patch that could not apply)
      */
@@ -989,6 +993,7 @@ import { withCsrf, mount, envelope, hug } from 'platform-ui/core';
                 return;
             }
 
+            rememberAsked(captured, correlationId);
             emitTransportEvent('semitexa:ui-event:dispatching', {
                 captured: captured,
                 dispatchId: dispatchId,
@@ -1020,6 +1025,7 @@ import { withCsrf, mount, envelope, hug } from 'platform-ui/core';
                             status: resp.status,
                             response: parsed
                         });
+                        if (overtakenByReset(correlationId)) return;
                         applyResponsePatches(parsed, captured);
                         // Client-local form-level aggregate. Reads the
                         // validation state the server already returned
@@ -1091,6 +1097,49 @@ import { withCsrf, mount, envelope, hug } from 'platform-ui/core';
         };
         attachedTransports.push(entry);
         return entry.detach;
+    }
+
+    // ---- Questions asked in a form -----------------------------------------
+    //
+    // A field's event, or the form's own, takes along what is typed in the
+    // form (collectFormValuesSnapshot). So what the server draws in answer can
+    // be just that, and not what it has: `captured.askedIn` is the form's root.
+    //
+    // A person who leaves a field by pressing Reset asks what is wrong with
+    // its value and takes the value back at once: the verdict on it is no
+    // verdict on what the field holds when it comes, and is dropped.
+    //
+    // By the page's stream an answer says only which question it answers, so
+    // the last ones are remembered.
+    var RESETS = new WeakMap(); // form -> how many times it was reset
+    var ASKED = [];             // [{ id: correlationId, askedIn, form: a field's, resets }]
+    var ASKED_LIMIT = 50;
+
+    document.addEventListener('reset', function (ev) {
+        RESETS.set(ev.target, resetsOf(ev.target) + 1);
+    }, true);
+
+    function resetsOf(form) {
+        return (form && RESETS.get(form)) || 0;
+    }
+
+    function rememberAsked(captured, correlationId) {
+        var root = instanceRoot(captured.instanceId);
+        captured.askedIn = root && root.closest('[data-ui-form-aggregate="1"][data-ui-component-instance-id]');
+        if (!captured.askedIn) return;
+        var form = captured.component === 'platform.field' && captured.element ? captured.element.closest('form') : null;
+        ASKED.push({ id: correlationId, askedIn: captured.askedIn, form: form, resets: captured.resets });
+        if (ASKED.length > ASKED_LIMIT) ASKED.shift();
+    }
+
+    /** The question an answer names, as it was asked. */
+    function questionOf(correlationId) {
+        return ASKED.filter(function (asked) { return asked.id === correlationId; })[0] || { askedIn: null, form: null };
+    }
+
+    function overtakenByReset(correlationId) {
+        var asked = questionOf(correlationId);
+        return asked.form !== null && asked.resets !== resetsOf(asked.form);
     }
 
     // ---- Expired event contexts --------------------------------------------
@@ -1279,6 +1328,23 @@ import { withCsrf, mount, envelope, hug } from 'platform-ui/core';
         }
     }
 
+    /**
+     * Told before and after whatever the server changes in the page that can
+     * reach a field, a patch or a component drawn again, so that whoever keeps
+     * a state of its own about it can compare (js/form-runtime.js). `captured`
+     * is the question it answers, if any; `keptValues`: drawn again from the
+     * props of its first draw, with what the visitor typed left in it.
+     */
+    function updatePage(captured, keptValues, update) {
+        var detail = { captured: captured, keptValues: keptValues };
+        emitTransportEvent('semitexa:ui-update:before', detail);
+        try {
+            update();
+        } finally {
+            emitTransportEvent('semitexa:ui-update:after', detail);
+        }
+    }
+
     function isArray(v) {
         return Array.isArray ? Array.isArray(v) : Object.prototype.toString.call(v) === '[object Array]';
     }
@@ -1293,6 +1359,14 @@ import { withCsrf, mount, envelope, hug } from 'platform-ui/core';
     }
 
     function applyOnePatch(patch, captured, index) {
+        var op = patch ? patch.op : null;
+        // A verdict on a field: no change of what is in it, and an answer has a few of them for each.
+        if (op === 'setText' || op === 'setAttribute') return applyPatch(patch, captured, index);
+        var redrawn = op === 'morph' && patch.target ? patch.target.instance : null;
+        updatePage(captured, KEEP_VALUES[redrawn] === true, function () { applyPatch(patch, captured, index); });
+    }
+
+    function applyPatch(patch, captured, index) {
         if (!patch || typeof patch !== 'object') {
             return failPatch(patch, captured, index, 'patch_not_object');
         }
@@ -1837,6 +1911,11 @@ import { withCsrf, mount, envelope, hug } from 'platform-ui/core';
             return null;
         }
 
+        return formValues(formRoot);
+    }
+
+    /** The current value of every named field in a form: what a submit sends. */
+    function formValues(formRoot) {
         var snapshot = {};
         var fields = formRoot.querySelectorAll('[data-ui-field-name]');
         for (var i = 0; i < fields.length; i++) {
@@ -2549,9 +2628,11 @@ import { withCsrf, mount, envelope, hug } from 'platform-ui/core';
         if (patch === null) {
             return;
         }
+        if (overtakenByReset(parsed.correlationId)) return;
         var pseudoCaptured = componentInstanceId !== null
             ? { instanceId: componentInstanceId, source: 'sse-canonical' }
             : { source: 'sse-canonical' };
+        pseudoCaptured.askedIn = questionOf(parsed.correlationId).askedIn;
         applyOnePatchForSse(patch, pseudoCaptured, 0);
     }
 
@@ -2725,13 +2806,16 @@ import { withCsrf, mount, envelope, hug } from 'platform-ui/core';
         },
         forms: {
             snapshot: formAggregateSnapshot,
-            reset: formAggregateReset
+            reset: formAggregateReset,
+            values: formValues
         },
         // Morph an element into freshly rendered HTML in place (focus, caret,
         // an open dialog survive): the island runtime's re-render.
         morph: function (from, to) {
-            morphElement(from, to);
-            scan(document);
+            updatePage(null, false, function () {
+                morphElement(from, to);
+                scan(document);
+            });
         }
     });
 
