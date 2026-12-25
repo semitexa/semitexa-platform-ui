@@ -326,7 +326,7 @@ import { withCsrf, openFeedChannel, mount, wordsOf as wordsIn } from 'platform-u
         }).catch(function (err) {
             root.setAttribute('data-ui-grid-v2-state', 'error');
             var error = el('p', {
-                'data-ui-grid-error': '',
+                'data-ui-grid-error': '', 'ui-zone': 'top',
                 'ui-text': 'muted',
                 style: 'margin:0;border-left:4px solid var(--ui-state-danger);padding:0.75rem;',
                 'aria-live': 'polite',
@@ -436,12 +436,13 @@ import { withCsrf, openFeedChannel, mount, wordsOf as wordsIn } from 'platform-u
             refs.rangeInputs[field].gte.value = state.ranges[field].gte;
             refs.rangeInputs[field].lte.value = state.ranges[field].lte;
         });
+        showWhatIsOn();
 
         function buildSkeleton() {
             var r = {};
 
             r.error = el('p', {
-                'data-ui-grid-error': '',
+                'data-ui-grid-error': '', 'ui-zone': 'top',
                 hidden: '',
                 'ui-text': 'muted',
                 'sx-surface': 'panel', 'sx-padding': '3', 'sx-radius': 'md',
@@ -457,7 +458,7 @@ import { withCsrf, openFeedChannel, mount, wordsOf as wordsIn } from 'platform-u
                 || Object.keys(state.ranges).length > 0;
             if (hasControls) {
                 r.form = el('form', {
-                    'data-ui-grid-form': '',
+                    'data-ui-grid-form': '', 'ui-zone': 'top',
                     method: 'get',
                     'sx-surface': 'panel', 'sx-padding': '3', 'sx-radius': 'md',
                     'sx-layout': 'cluster', 'sx-gap': '2', 'sx-align': 'end',
@@ -478,6 +479,13 @@ import { withCsrf, openFeedChannel, mount, wordsOf as wordsIn } from 'platform-u
                     });
                     searchLabel.appendChild(r.search);
                     r.form.appendChild(searchLabel);
+                }
+                // Shown where the grid fills an area as narrow as a phone (css/grid.css): the
+                // filters that do not fit beside the search wait behind it.
+                if (Object.keys(state.filters).length > 0 || Object.keys(state.ranges).length > 0) {
+                    r.filtersToggle = el('button', { type: 'button', 'data-ui-grid-filters-toggle': '', 'aria-expanded': 'false', style: BUTTON_STYLE + CONTROL_HEIGHT });
+                    r.filtersToggle.addEventListener('click', function () { openFilters(r, !r.form.hasAttribute('data-ui-grid-filters-open')); });
+                    r.form.appendChild(r.filtersToggle);
                 }
 
                 r.filterInputs = {};
@@ -540,7 +548,6 @@ import { withCsrf, openFeedChannel, mount, wordsOf as wordsIn } from 'platform-u
                         refresh();
                     });
                     r.clear = clear;
-                    clear.hidden = filterTerms().length === 0 && state.q === '';
                     r.form.appendChild(clear);
                 }
 
@@ -549,12 +556,16 @@ import { withCsrf, openFeedChannel, mount, wordsOf as wordsIn } from 'platform-u
                     readControls();
                     resetView();
                     refresh();
+                    if (!r.form.hasAttribute('data-ui-grid-filters-open')) return;
+                    openFilters(r, false);
+                    // The control it was sent from went away with them, unless it was the search.
+                    if (document.activeElement !== r.search) r.filtersToggle.focus();
                 });
                 root.appendChild(r.form);
             }
 
             if (actions.length > 0 || serverHeader.length > 0) {
-                var toolbar = el('div', { 'data-ui-grid-toolbar': '', 'sx-layout': 'cluster', 'sx-gap': '3', 'sx-align': 'center', style: 'flex-wrap:wrap;' });
+                var toolbar = el('div', { 'data-ui-grid-toolbar': '', 'ui-zone': 'top', 'sx-layout': 'cluster', 'sx-gap': '3', 'sx-align': 'center', style: 'flex-wrap:wrap;' });
                 serverHeader.forEach(function (action) {
                     var hbtn = serverButton(action, { style: 'font-size:0.8125rem;' });
                     hbtn.addEventListener('click', function () { runServerAction(action, 'header', [], null); });
@@ -578,7 +589,7 @@ import { withCsrf, openFeedChannel, mount, wordsOf as wordsIn } from 'platform-u
 
             if (selectable) {
                 r.bulkBar = el('div', {
-                    'data-ui-grid-bulk': '', hidden: '', role: 'region', 'aria-label': word('selected_rows', 'Selected rows'),
+                    'data-ui-grid-bulk': '', 'ui-zone': 'top', hidden: '', role: 'region', 'aria-label': word('selected_rows', 'Selected rows'),
                     'sx-surface': 'panel', 'sx-padding': '2', 'sx-radius': 'md', 'sx-layout': 'cluster', 'sx-gap': '2', 'sx-align': 'center',
                     style: 'flex-wrap:wrap;border-left:4px solid var(--ui-accent-brand);',
                 });
@@ -596,17 +607,24 @@ import { withCsrf, openFeedChannel, mount, wordsOf as wordsIn } from 'platform-u
             }
 
             r.empty = el('section', {
-                'data-ui-grid-empty': '',
+                'data-ui-grid-empty': '', 'ui-zone': 'middle',
                 hidden: '',
                 'sx-surface': 'panel', 'sx-padding': '5', 'sx-radius': 'md', 'sx-layout': 'stack', 'sx-gap': '2',
             });
             r.empty.appendChild(el('strong', { 'ui-text': 'label' }, emptyMessage));
             root.appendChild(r.empty);
 
-            r.tableWrap = el('section', { 'data-ui-grid-table-wrap': '', hidden: '', 'sx-layout': 'stack', 'sx-gap': '2' });
+            r.tableWrap = el('section', { 'data-ui-grid-table-wrap': '', 'ui-zone': 'middle', hidden: '', 'sx-layout': 'stack', 'sx-gap': '2' });
             r.paginationText = el('p', { 'data-ui-grid-pagination-text': '', 'ui-text': 'muted', style: 'margin:0;font-size:0.8125rem;' });
 
-            var panel = el('div', { 'sx-surface': 'panel', 'sx-radius': 'md', style: 'overflow:auto;' });
+            var panel = el('div', { 'data-ui-grid-scroll': '', 'sx-surface': 'panel', 'sx-radius': 'md', style: 'overflow:auto;' });
+            if (getComputedStyle(root).containerName === 'ui-zones') {
+                // It fills an area (css/zones.css): the rows scroll, so the keyboard has to reach them.
+                panel.setAttribute('tabindex', '0');
+                panel.setAttribute('role', 'region');
+                panel.setAttribute('aria-label', word('rows', 'Rows'));
+            }
+            r.scroll = panel;
             var table = el('table', { style: 'width:100%;border-collapse:collapse;' });
             var thead = el('thead', null);
             var headRow = el('tr', { style: 'background:var(--ui-surface-sunken);' });
@@ -665,7 +683,7 @@ import { withCsrf, openFeedChannel, mount, wordsOf as wordsIn } from 'platform-u
                 style: 'margin:0;flex-wrap:wrap;font-size:0.875rem;',
             });
             // Under the rows: what is shown, the pages, and how many rows a page has.
-            var foot = el('div', { 'data-ui-grid-foot': '', 'sx-layout': 'cluster', 'sx-gap': '3', 'sx-align': 'center', style: 'flex-wrap:wrap;' });
+            var foot = el('div', { 'data-ui-grid-foot': '', 'ui-zone': 'bottom', 'sx-layout': 'cluster', 'sx-gap': '3', 'sx-align': 'center', style: 'flex-wrap:wrap;' });
             foot.appendChild(r.paginationText);
             foot.appendChild(r.pagination);
             if (Array.isArray(paginationPolicy.perPageOptions) && paginationPolicy.perPageOptions.length > 0) {
@@ -743,6 +761,19 @@ import { withCsrf, openFeedChannel, mount, wordsOf as wordsIn } from 'platform-u
         }
 
         // ---- state helpers --------------------------------------------
+        function openFilters(r, open) {
+            r.form.toggleAttribute('data-ui-grid-filters-open', open);
+            r.filtersToggle.setAttribute('aria-expanded', String(open));
+        }
+
+        function showWhatIsOn() {
+            if (refs.clear) refs.clear.hidden = filterTerms().length === 0 && state.q === '';
+            if (!refs.filtersToggle) return;
+            var on = Object.keys(state.filters).filter(function (field) { return state.filters[field].value !== ''; }).length
+                + Object.keys(state.ranges).filter(function (field) { return state.ranges[field].gte !== '' || state.ranges[field].lte !== ''; }).length;
+            refs.filtersToggle.textContent = on === 0 ? word('filters', 'Filters') : word('filters_on', 'Filters: {count}', { count: on });
+        }
+
         function readControls() {
             if (refs.search) state.q = refs.search.value.trim();
             Object.keys(refs.filterInputs || {}).forEach(function (field) {
@@ -752,17 +783,19 @@ import { withCsrf, openFeedChannel, mount, wordsOf as wordsIn } from 'platform-u
                 state.ranges[field].gte = refs.rangeInputs[field].gte.value.trim();
                 state.ranges[field].lte = refs.rangeInputs[field].lte.value.trim();
             });
-            if (refs.clear) refs.clear.hidden = filterTerms().length === 0 && state.q === '';
+            showWhatIsOn();
         }
 
         // Any view change (sort / filter / q / perPage) invalidates the
-        // cursor fingerprint and the page position — reset both.
+        // cursor fingerprint and the page position — reset both, and read
+        // the new view from its first row.
         function resetView() {
             state.page = 1;
             state.cursor = '';
             state.cursorTrail = [''];
             state.cursorIndex = 0;
             state.nextCursor = '';
+            refs.scroll.scrollTop = 0;
         }
 
         function toggleSort(field) {
@@ -1260,6 +1293,7 @@ import { withCsrf, openFeedChannel, mount, wordsOf as wordsIn } from 'platform-u
             refs.pagination.removeAttribute('hidden');
 
             if (rows.length === 0) {
+                refs.scroll.scrollTop = 0; // hidden, it would come back where it was left
                 refs.empty.removeAttribute('hidden');
                 refs.tableWrap.setAttribute('hidden', '');
             } else {
@@ -1523,6 +1557,7 @@ import { withCsrf, openFeedChannel, mount, wordsOf as wordsIn } from 'platform-u
                 if (state.cursorIndex === 0) return;
                 state.cursorIndex -= 1;
                 state.cursor = state.cursorTrail[state.cursorIndex];
+                refs.scroll.scrollTop = 0;
                 refresh();
             });
             nav.appendChild(prev);
@@ -1538,6 +1573,7 @@ import { withCsrf, openFeedChannel, mount, wordsOf as wordsIn } from 'platform-u
                 state.cursorTrail = state.cursorTrail.slice(0, state.cursorIndex);
                 state.cursorTrail.push(state.nextCursor);
                 state.cursor = state.nextCursor;
+                refs.scroll.scrollTop = 0;
                 refresh();
             });
             nav.appendChild(next);
@@ -1546,6 +1582,7 @@ import { withCsrf, openFeedChannel, mount, wordsOf as wordsIn } from 'platform-u
         function goToPage(pageNumber) {
             if (pageNumber < 1) return;
             state.page = pageNumber;
+            refs.scroll.scrollTop = 0;
             refresh();
         }
 

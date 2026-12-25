@@ -29,6 +29,9 @@
  #   urlState      (optional namespace, e.g. 'leads' — keep the view in the
  #                  address bar as leads-q / -sort / -filter / -perPage / -page:
  #                  restored and validated on load, rewritten after each render)
+ #
+ # One grid right in an element that says `ui-fill` fills it: the filters stay at its top, the pages
+ # at its bottom, and only the rows scroll between them (css/zones.css, css/grid.css).
  #}
 {%- set _grid_v2_id       = gridId|default('grid') -%}
 {%- set _grid_v2_endpoint = endpoint|default('') -%}
@@ -39,7 +42,7 @@
 {# The runtime's own words in the language of the page; a word with no translation is left out,
    and the runtime says it in English. #}
 {%- set _grid_v2_words = {} -%}
-{%- for _word in ['empty', 'search', 'apply', 'clear', 'clear_selection', 'actions', 'cancel', 'selected_rows', 'select_all', 'select_row', 'pages', 'page_size', 'shown', 'shown_of', 'page_of', 'previous', 'next', 'view', 'yes', 'no', 'unreachable', 'stream_failed', 'failed', 'no_answer', 'not_available', 'not_done', 'not_drawn', 'any', 'unavailable'] -%}
+{%- for _word in ['empty', 'search', 'apply', 'clear', 'clear_selection', 'actions', 'cancel', 'selected_rows', 'select_all', 'select_row', 'pages', 'page_size', 'shown', 'shown_of', 'page_of', 'previous', 'next', 'view', 'yes', 'no', 'unreachable', 'stream_failed', 'failed', 'no_answer', 'not_available', 'not_done', 'not_drawn', 'any', 'unavailable', 'filters', 'filters_on', 'rows'] -%}
     {%- set _said = trans('platform-ui.grid.' ~ _word) -%}
     {%- if _said != 'platform-ui.grid.' ~ _word -%}{%- set _grid_v2_words = _grid_v2_words|merge({(_word): _said}) -%}{%- endif -%}
 {%- endfor -%}
@@ -56,6 +59,8 @@
    scope=global, so every page in the application downloaded and parsed 54 KB
    of grid runtime whether or not it had a grid. #}
 {{ asset_require('platform-ui:js:grid-runtime-v2') }}
+{{ asset_require('platform-ui:css:zones') }}
+{{ asset_require('platform-ui:css:grid') }}
 {# A live grid rides the page's one KISS stream, so the grid asks for the
    page's KISS session — announced, not printed: it lands in <head> once
    however many grids (or islands) the page holds. #}
@@ -72,7 +77,7 @@
     {% if _grid_v2_actions|length > 0 %}data-ui-grid-actions="{{ _grid_v2_actions|json_encode }}"{% endif %}
     {% if _grid_v2_row_actions|length > 0 %}data-ui-grid-row-actions="{{ _grid_v2_row_actions|json_encode }}"{% endif %}
     {% if _grid_v2_instance %}data-ui-grid-server-actions="{{ _grid_v2_server_actions|json_encode }}"{% endif %}
-    sx-layout="stack" sx-gap="2"
+    sx-layout="stack" sx-gap="2" ui-zones
 >
     {% if _grid_v2_instance %}{{ ui_event_manifest(_grid_v2_instance) }}{% endif %}
     <noscript>

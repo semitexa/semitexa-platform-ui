@@ -50,6 +50,16 @@
       "position": "head",
       "priority": 42
     },
+    "css/zones.css": {
+      "scope": "page",
+      "position": "head",
+      "priority": 42
+    },
+    "css/grid.css": {
+      "scope": "page",
+      "position": "head",
+      "priority": 43
+    },
     "js/ui-core.js": {
       "scope": "global",
       "position": "body",

@@ -1,0 +1,63 @@
+/*
+ * platform.grid in an area it fills (css/zones.css): its filters are the top, its pages the bottom,
+ * and the rows scroll between them, both ways, under a header that stays.
+ *
+ * A grid inside another component's zone is a part of that component and looks as on any page, unless
+ * it has an area to itself there.
+ */
+@layer platform-ui.primitives {
+    [data-ui-grid-filters-toggle] { display: none; }
+
+    @container ui-zones (min-width: 0) {
+        [data-ui-grid-v2]:is([ui-fill] > *, [ui-fill] > :only-child > *) {
+            & [data-ui-grid-empty] {
+                align-items: center;
+                justify-content: center;
+                background: none;
+            }
+            & [data-ui-grid-scroll] {
+                flex: 1 1 auto;
+                border: 0;
+                border-radius: 0;
+                /* A row reached by the keyboard does not stop under the header. */
+                scroll-padding-block-start: 3rem;
+                &:focus-visible {
+                    outline: var(--ui-focus-ring-width) solid var(--ui-focus-ring);
+                    outline-offset: calc(var(--ui-focus-ring-width) * -1);
+                }
+            }
+            & thead th {
+                position: sticky;
+                inset-block-start: 0;
+                z-index: var(--ui-z-component-sticky);
+                /* The colour of its row over the panel's: a skin's sunken surface may be half transparent. */
+                background: linear-gradient(var(--ui-surface-sunken), var(--ui-surface-sunken)), var(--ui-surface-panel);
+                box-shadow: 0 1px 0 var(--ui-border-subtle);
+            }
+        }
+    }
+
+    /* As narrow as a phone: the search stays, the other filters open by a button. */
+    @container ui-zones (max-width: 40rem) {
+        [data-ui-grid-v2]:is([ui-fill] > *, [ui-fill] > :only-child > *) {
+            & [data-ui-grid-filters-toggle] { display: inline-flex; align-items: center; }
+            & [data-ui-grid-form]:has(> [data-ui-grid-filters-toggle]) {
+                & > label:has(> [data-ui-grid-search]) { min-width: 0 !important; flex: 1 1 10rem !important; }
+                & > :not(label:has(> [data-ui-grid-search]), [data-ui-grid-filters-toggle]) { flex: 1 1 10rem; }
+                &:not([data-ui-grid-filters-open]) > :not(label:has(> [data-ui-grid-search]), [data-ui-grid-filters-toggle]) { display: none; }
+                & > fieldset[data-ui-grid-filter-range] { flex-basis: 100%; }
+                & [data-ui-grid-range] { flex: 1 1 0; min-width: 0; }
+            }
+            /* The line beside them says which page it is. */
+            & [data-ui-grid-pages] { display: none !important; }
+            & [data-ui-grid-foot] label > span {
+                position: absolute;
+                width: 1px;
+                height: 1px;
+                overflow: hidden;
+                clip-path: inset(50%);
+                white-space: nowrap;
+            }
+        }
+    }
+}
