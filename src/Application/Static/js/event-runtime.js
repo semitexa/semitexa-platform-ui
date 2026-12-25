@@ -1113,10 +1113,10 @@ import { withCsrf, mount, envelope, hug } from 'platform-ui/core';
     //
     // By the page's stream a patch says only which question it answers, so a
     // question is remembered until HUG has answered it and as many patches as
-    // that answer announced have come by the stream, before it or after.
+    // that answer announced have come by the stream, before it or after. One
+    // whose patches never come (the stream broke) stays with the page.
     var RESETS = new WeakMap(); // form -> how many times it was reset
     var ASKED = [];             // [{ id: correlationId, askedIn, askedBy: instance, form: a field's, resets, came: patches, of: how many }], oldest first
-    var OVERDUE_LIMIT = 50;     // answered, and still not all of them came: the stream may have broken, or HUG's own answer was lost
 
     document.addEventListener('reset', function (ev) {
         RESETS.set(ev.target, resetsOf(ev.target) + 1);
@@ -1157,8 +1157,6 @@ import { withCsrf, mount, envelope, hug } from 'platform-ui/core';
 
     function forgetTheDone() {
         ASKED = ASKED.filter(function (asked) { return asked.of === null || asked.came < asked.of; });
-        var overdue = ASKED.filter(function (asked) { return asked.of !== null; });
-        if (overdue.length > OVERDUE_LIMIT) ASKED.splice(ASKED.indexOf(overdue[0]), 1);
     }
 
     function overtakenByReset(asked) {

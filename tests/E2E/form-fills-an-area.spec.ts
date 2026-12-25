@@ -787,29 +787,26 @@ test.describe('platform.form says whether it holds changes nobody saved', () => 
         });
     }
 
-    for (const [after, status] of [['sixty others were answered', 200], ['its own answer was lost', 0], ['a gateway answered for it', 502]] as const) {
+    for (const [after, status] of [['sixty others wait for theirs', 200], ['its own answer was lost', 0], ['a gateway answered for it', 502]] as const) {
         test(`a patch by the page's stream answers what was asked, also when ${after}`, async ({ page }) => {
             const area = await open(page, 'section beside', { which: 'lifecycle' });
             const { form, field, input } = parts(area);
             const email = { instance: await instance(field('newsletter_email')) };
             const other = area.locator('#section [data-ui-field-name]').first();
-            const word = other.locator('[data-ui-patch-target="validation-message"]');
-            const theirs = { instance: await instance(other), name: 'validation-message' };
+            const theirs = patches({ op: 'setText', target: { instance: await instance(other), name: 'validation-message' }, value: 'Read' });
             let come = () => {};
             const late = new Promise<void>((done) => { come = done; });
             let answers = 0;
             await answer(page, ({ payload }) => payload?.value === 'Ada@Example.test'
                 ? { ...patches({ op: 'setText', target: { ...email, name: 'validation-message' }, value: 'Read' }, { op: 'setValue', target: { ...email, part: 'input' }, value: 'ada@example.test' }), status, late }
-                : patches({ op: 'setText', target: theirs, value: `Read ${++answers}` }), 'on the page\'s stream');
+                : ++answers > 60 ? theirs : { ...theirs, late: new Promise(() => {}) }, 'on the page\'s stream');
             const askTheOther = (times: number) => other.locator('[data-ui-part="input"]').evaluate((el, times) => {
                 for (let i = 0; i < times; i++) el.dispatchEvent(new Event('change', { bubbles: true }));
             }, times);
             await input('newsletter_email').fill('Ada@Example.test');
             await input('newsletter_email').blur();
-            for (const read of [20, 40, 60]) {
-                await askTheOther(20);
-                await expect(word).toHaveText(`Read ${read}`);
-            }
+            await askTheOther(60);
+            await expect.poll(() => answers).toBe(60);
             come();
             // The next answer opens the stream, and that brings what is late as well.
             await askTheOther(1);
