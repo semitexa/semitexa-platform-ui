@@ -5,6 +5,15 @@ Changes to `semitexa/platform-ui` that a consuming application can notice. Secti
 next release tag. This file is machine-read by `update:changelog` and the OS
 "What's new" surface — keep entries short and operator-facing.
 
+## Unreleased
+
+### Fixed
+- A form is free again once all of its answer is here. It took typing and a press as soon as its
+  request was answered, a moment before the page's stream brought the rest: what was typed in that
+  moment went when the form emptied itself, and a form saved again in it was refused with "Submit
+  security check failed. Please reload the form and try again." Where the stream does not bring the
+  rest, the form is free 1.5 seconds after the answer.
+
 ## 2026.12.26.0253 — 2026-12-26
 
 ### Fixed
