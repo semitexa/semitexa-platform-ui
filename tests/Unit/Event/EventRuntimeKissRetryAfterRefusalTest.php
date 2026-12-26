@@ -16,6 +16,10 @@ use PHPUnit\Framework\TestCase;
  * a fresh subscription once it connects, and after six retries stops for good
  * and says so.
  *
+ * tk-one-refused-stream-silences-a-page: the same for a stream that had been
+ * open (the browser asks again after a break, and gives up at the first 502 or
+ * 429 it gets), and for the short stream that brings one answer.
+ *
  * node runs the shipped event-runtime.js over a recording DOM
  * (tests/Support/kiss-retry-harness.mjs).
  */
@@ -206,6 +210,7 @@ final class EventRuntimeKissRetryAfterRefusalTest extends TestCase
     {
         // CodeRabbit, platform-ui#108 round 2: the drain's own refusal dropped
         // every feed, the paused one too, so the live retry found none to resume.
+        // verify:accept-test-change the refused drain is asked for again now, so one more stream stands between the two live ones
         $seen = $this->pageSees([
             ['subscribe' => 'grid'],
             ['refuse' => true],
@@ -215,7 +220,7 @@ final class EventRuntimeKissRetryAfterRefusalTest extends TestCase
             ['connect' => true],
             ['frame' => 'grid'],
         ], null, 'drain');
-        self::assertSame([true, false, true], array_column($seen['streams'], 'live'), 'live refused, the drain refused, then the live retry');
+        self::assertSame([true, false, false, true], array_column($seen['streams'], 'live'), 'live refused, the drain refused and asked for again, then the live retry');
         self::assertSame([['subscribed', false], ['unavailable', true], ['resumed']], $seen['feeds']['grid']);
     }
 
@@ -236,6 +241,204 @@ final class EventRuntimeKissRetryAfterRefusalTest extends TestCase
         self::assertFalse($last['retrying']);
         self::assertSame([['subscribed', false], ['unavailable', true], ['unavailable', false]], $seen['feeds']['grid'], 'dropped for good at the end');
         self::assertSame([], $seen['pendingTimeouts']);
+    }
+
+    /** Every restart of the application cut the streams, the proxy answered 502 to the first one that came back, and the page stayed as it was. */
+    #[Test]
+    public function a_live_stream_refused_while_it_comes_back_is_opened_again(): void
+    {
+        $seen = $this->pageSees([
+            ['subscribe' => 'grid'],
+            ['connect' => true],
+            ['drop' => true],
+            ['refuse' => true],
+            ['elapse' => 5000],
+            ['refuse' => true],
+            ['elapse' => 14999],
+        ]);
+        self::assertSame([5000, 15000], array_column($this->unavailable($seen), 'retryInMs'), 'sooner than one that never connected: a restart is over in seconds');
+        self::assertSame([[false, true], [false, true]], array_map(static fn (array $s): array => [$s['deferred'], $s['closed']], $seen['streams']));
+        self::assertSame([['subscribed', false], ['unavailable', true]], $seen['feeds']['grid'], 'it pulls meanwhile');
+
+        $seen = $this->pageSees([
+            ['subscribe' => 'grid'],
+            ['connect' => true],
+            ['drop' => true],
+            ['refuse' => true],
+            ['elapse' => 5000],
+            ['connect' => true],
+            ['frame' => 'grid'],
+            ['elapse' => 900000],
+        ]);
+        self::assertCount(2, $seen['streams']);
+        self::assertSame([['subscribed', false], ['unavailable', true], ['resumed']], $seen['feeds']['grid']);
+        self::assertContains('semitexa:ui-sse:reconnected', array_column($seen['heard'], 'type'), 'the parts of the page read their state again');
+        self::assertSame([], $seen['pendingTimeouts']);
+
+        $steps = [['connect' => true], ['drop' => true], ['refuse' => true]];
+        for ($i = 0; $i < 8; $i++) {
+            $steps[] = ['elapse' => 300000];
+            $steps[] = ['refuse' => true];
+        }
+        $seen = $this->pageSees([...$steps, ['elapse' => 900000]]);
+        self::assertSame([5000, 15000, 30000, 60000, 120000, 240000, 300000, 300000, null], array_column($this->unavailable($seen), 'retryInMs'));
+        self::assertCount(9, $seen['streams']);
+    }
+
+    /** A break is the browser's own to mend: a second stream beside it would take one more of the few an address has. */
+    #[Test]
+    public function a_live_stream_that_breaks_is_left_to_the_browser(): void
+    {
+        $seen = $this->pageSees([['subscribe' => 'grid'], ['connect' => true], ['drop' => true], ['elapse' => 900000]]);
+        self::assertSame([false], array_column($seen['streams'], 'closed'));
+        self::assertSame([['subscribed', false]], $seen['feeds']['grid']);
+        self::assertSame([], $this->unavailable($seen));
+
+        $seen = $this->pageSees([['subscribe' => 'grid'], ['drop' => true], ['elapse' => 30000]]);
+        self::assertSame([true, false], array_column($seen['streams'], 'closed'), 'one that never connected it would ask for every few seconds');
+        self::assertSame([30000], array_column($this->unavailable($seen), 'retryInMs'));
+    }
+
+    /** The server closes a stream at its age, and the page opens it again at once: its place may be taken by then. */
+    #[Test]
+    public function a_stream_refused_at_its_age_goes_on_from_its_place(): void
+    {
+        $seen = $this->pageSees([
+            ['connect' => 'k0000a1.7'],
+            ['close' => true, 'reason' => 'max_age'],
+            ['refuse' => true],
+            ['elapse' => 5000],
+            ['connect' => 'k0000a2.1'],
+        ], 'req-abc');
+        self::assertSame([true, true, false], array_column($seen['streams'], 'deferred'));
+        self::assertSame([null, 'k0000a1.7', 'k0000a1.7'], $seen['places'], 'the plain stream goes on from where the first one was');
+        self::assertContains('semitexa:ui-sse:reconnected', array_column($seen['heard'], 'type'));
+    }
+
+    /** Somebody comes back to the tab: they do not sit out what is left of a wait of minutes, and it costs no attempt. */
+    #[Test]
+    public function a_tab_that_comes_to_the_front_ends_the_wait(): void
+    {
+        $seen = $this->pageSees([['subscribe' => 'grid'], ['refuse' => true], ['visible' => true], ['refuse' => true], ['elapse' => 29999]]);
+        self::assertSame([30000, 30000], array_column($this->unavailable($seen), 'retryInMs'));
+        self::assertCount(2, $seen['streams']);
+        self::assertSame([1], $seen['pendingTimeouts'], 'one wait at a time');
+
+        $seen = $this->pageSees([['dispatched' => true], ['refuse' => true], ['visible' => true], ['refuse' => true], ['elapse' => 499]], null, 'drain');
+        self::assertSame([500, 500], array_column($this->unavailable($seen), 'retryInMs'));
+        self::assertCount(2, $seen['streams']);
+        self::assertSame([1], $seen['pendingTimeouts']);
+    }
+
+    /** The answer was only ever sent over that one stream, and every later answer of the page waited for its end. */
+    #[Test]
+    public function a_refused_drain_is_asked_for_again_and_the_next_answer_opens_one(): void
+    {
+        $once = [['dispatched' => true], ['connect' => true], ['close' => true], ['dispatched' => true], ['refuse' => true]];
+        $seen = $this->pageSees([...$once, ['elapse' => 499]], null, 'drain');
+        self::assertCount(2, $seen['streams']);
+        self::assertSame([500], array_column($this->unavailable($seen), 'retryInMs'), 'while the form that asked is still held');
+
+        $seen = $this->pageSees([...$once, ['elapse' => 500], ['connect' => true], ['close' => true], ['elapse' => 60000]], null, 'drain');
+        self::assertCount(3, $seen['streams'], 'asked for once more, and it came');
+        self::assertSame([], $seen['pendingTimeouts']);
+
+        $seen = $this->pageSees([...$once, ['dispatched' => true], ['connect' => true], ['close' => true], ['elapse' => 60000]], null, 'drain');
+        self::assertCount(3, $seen['streams'], 'the next answer did not wait, and brought the one before it');
+        self::assertSame([], $seen['pendingTimeouts'], 'so nothing is asked for any more');
+
+        $seen = $this->pageSees([['dispatched' => true], ['refuse' => true], ['dispatched' => true], ['elapse' => 500], ['close' => true], ['elapse' => 60000]], null, 'drain');
+        self::assertCount(2, $seen['streams'], 'a wait that ends while the next one is open leaves it to that one');
+
+        $seen = $this->pageSees([['dispatched' => true], ['refuse' => true], ['dispatched' => true], ['dispatched' => true], ['elapse' => 500], ['close' => true]], null, 'drain');
+        self::assertSame([true, true, false], array_column($seen['streams'], 'closed'), 'and an answer that came while it was open is asked for when it ends');
+
+        $seen = $this->pageSees([...$once, ['dispatched' => true], ['refuse' => true]], null, 'drain');
+        self::assertSame([[500], [500]], [$seen['pendingTimeouts'], array_column($this->unavailable($seen), 'retryInMs')], 'one wait for both');
+
+        $seen = $this->pageSees([['dispatched' => true], ['drop' => true], ['elapse' => 500]], null, 'drain');
+        self::assertSame([true, false], array_column($seen['streams'], 'closed'), 'one that never reached the server');
+    }
+
+    #[Test]
+    public function a_drain_refused_every_time_says_that_the_page_is_behind(): void
+    {
+        $steps = [['dispatched' => true], ['refuse' => true]];
+        for ($i = 0; $i < 4; $i++) {
+            $steps[] = ['elapse' => 30000];
+            $steps[] = ['refuse' => true];
+        }
+        $seen = $this->pageSees([...$steps, ['elapse' => 900000]], null, 'drain');
+
+        self::assertCount(5, $seen['streams'], 'the first and four more');
+        self::assertSame([500, 2000, 8000, 30000, null], array_column($this->unavailable($seen), 'retryInMs'));
+        self::assertFalse($this->unavailable($seen)[4]['retrying']);
+        self::assertSame(
+            ['This page stopped updating. Reload it to see the latest.'],
+            array_values(array_filter(array_column($seen['heard'], 'message'))),
+            'once, at the end',
+        );
+
+        $seen = $this->pageSees([...$steps, ['dispatched' => true], ['refuse' => true]], null, 'drain');
+        self::assertCount(6, $seen['streams'], 'the next answer opens one all the same');
+        self::assertSame([500], $seen['pendingTimeouts'], 'and waits as the first one did');
+    }
+
+    #[Test]
+    public function a_refused_drain_takes_no_feed_with_it(): void
+    {
+        $seen = $this->pageSees([
+            ['subscribe' => 'grid'],
+            ['connect' => true],
+            ['dispatched' => true],
+            ['refuse' => true],
+            ['elapse' => 500],
+            ['connect' => true],
+        ], null, 'drain');
+        self::assertSame([true, false, false], array_column($seen['streams'], 'live'));
+        self::assertSame([false, true, false], array_column($seen['streams'], 'closed'), 'the live stream stays');
+        self::assertSame([['subscribed', false]], $seen['feeds']['grid']);
+    }
+
+    /** semitexa-twig.js asks for the deferred parts over HTTP when no stream brings them. */
+    #[Test]
+    public function the_first_drain_of_a_page_is_asked_for_again_only_for_an_answer(): void
+    {
+        $seen = $this->pageSees([['refuse' => true], ['elapse' => 900000]], 'req-abc', 'drain');
+        self::assertSame([true], array_column($seen['streams'], 'deferred'));
+        self::assertSame([], $this->unavailable($seen));
+
+        $seen = $this->pageSees([['dispatched' => true], ['refuse' => true], ['elapse' => 500]], 'req-abc', 'drain');
+        self::assertSame([true, false], array_column($seen['streams'], 'deferred'), 'the answer waited on it');
+        self::assertSame([500], array_column($this->unavailable($seen), 'retryInMs'));
+    }
+
+    #[Test]
+    public function a_shell_navigation_leaves_a_refused_drain_behind(): void
+    {
+        $seen = $this->pageSees([
+            ['dispatched' => true], ['refuse' => true], ['swap' => 'sess_next'], ['elapse' => 900000],
+            ['dispatched' => true], ['close' => true],
+        ], null, 'drain');
+        self::assertCount(2, $seen['streams'], 'the first one, and one for an answer of the next page');
+        self::assertSame([], $seen['pendingTimeouts']);
+
+        $seen = $this->pageSees([['dispatched' => true], ['refuse' => true], ['swap' => 'sess_next'], ['close' => true]], 'req-abc', 'drain');
+        self::assertSame([true, true], array_column($seen['streams'], 'deferred'), 'the next page has no answer to ask for');
+    }
+
+    /** What a script of the application attached is its own to open again; without a session no feed can ride it. */
+    #[Test]
+    public function a_stream_attached_by_hand_is_not_opened_again(): void
+    {
+        foreach (['live' => 'sess_harness', 'drain' => 'sess_other'] as $mode => $session) {
+            $seen = $this->pageSees([['connect' => true], ['attach' => '/__semitexa_kiss?session_id=' . $session . '&mode=drain'], ['refuse' => true], ['elapse' => 900000]], 'req-abc', $mode);
+            self::assertSame([[true, false], [false, true]], array_map(static fn (array $s): array => [$s['deferred'], $s['closed']], $seen['streams']), $mode);
+            self::assertSame([], $this->unavailable($seen), $mode);
+        }
+
+        $seen = $this->pageSees([['subscribe' => 'grid'], ['connect' => true], ['attach' => '/__semitexa_kiss?mode=live'], ['refuse' => true]]);
+        self::assertSame([['subscribed', false], ['unavailable', false]], $seen['feeds']['grid']);
     }
 
     #[Test]
@@ -274,8 +477,8 @@ final class EventRuntimeKissRetryAfterRefusalTest extends TestCase
     }
 
     /**
-     * @param array{heard: list<array{type: string, retrying: ?bool, attempts: ?int, retryInMs: ?int}>} $seen
-     * @return list<array{type: string, retrying: ?bool, attempts: ?int, retryInMs: ?int}>
+     * @param array{heard: list<array{type: string, retrying: ?bool, attempts: ?int, retryInMs: ?int, message: ?string}>} $seen
+     * @return list<array{type: string, retrying: ?bool, attempts: ?int, retryInMs: ?int, message: ?string}>
      */
     private function unavailable(array $seen): array
     {
@@ -284,7 +487,7 @@ final class EventRuntimeKissRetryAfterRefusalTest extends TestCase
 
     /**
      * @param list<array<string, mixed>> $steps
-     * @return array{streams: list<array{kiss: bool, live: bool, deferred: bool, closed: bool}>, languages: list<?string>, feeds: array<string, list<list<mixed>>>, rows: array<string, list<list<string>>>, hugs: list<array{op: string, feed: string, id: string}>, heard: list<array{type: string, retrying: ?bool, attempts: ?int, retryInMs: ?int}>, pendingTimeouts: list<int>}
+     * @return array{streams: list<array{kiss: bool, live: bool, deferred: bool, closed: bool}>, languages: list<?string>, places: list<?string>, feeds: array<string, list<list<mixed>>>, rows: array<string, list<list<string>>>, hugs: list<array{op: string, feed: string, id: string}>, heard: list<array{type: string, retrying: ?bool, attempts: ?int, retryInMs: ?int, message: ?string}>, pendingTimeouts: list<int>}
      */
     private function pageSees(array $steps, ?string $deferredRequestId = null, string $mode = 'live', ?string $locale = null): array
     {
@@ -306,11 +509,12 @@ final class EventRuntimeKissRetryAfterRefusalTest extends TestCase
         self::assertTrue($exit === 0 && is_array($seen), "the runtime harness failed (exit {$exit}).\nstdout: {$stdout}\nstderr: {$stderr}");
 
         // json_decode drops keys a frame did not carry; read them as null.
-        foreach ($seen['heard'] as $i => $event) {
-            $seen['heard'][$i] += ['retrying' => null, 'attempts' => null, 'retryInMs' => null];
-        }
+        $seen['heard'] = array_map(
+            static fn (mixed $event): array => (array) $event + ['retrying' => null, 'attempts' => null, 'retryInMs' => null, 'message' => null],
+            is_array($seen['heard']) ? $seen['heard'] : [],
+        );
 
-        /** @var array{streams: list<array{kiss: bool, live: bool, deferred: bool, closed: bool}>, languages: list<?string>, feeds: array<string, list<list<mixed>>>, rows: array<string, list<list<string>>>, hugs: list<array{op: string, feed: string, id: string}>, heard: list<array{type: string, retrying: ?bool, attempts: ?int, retryInMs: ?int}>, pendingTimeouts: list<int>} $seen */
+        /** @var array{streams: list<array{kiss: bool, live: bool, deferred: bool, closed: bool}>, languages: list<?string>, places: list<?string>, feeds: array<string, list<list<mixed>>>, rows: array<string, list<list<string>>>, hugs: list<array{op: string, feed: string, id: string}>, heard: list<array{type: string, retrying: ?bool, attempts: ?int, retryInMs: ?int, message: ?string}>, pendingTimeouts: list<int>} $seen */
         return $seen;
     }
 }

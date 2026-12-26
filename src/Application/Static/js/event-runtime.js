@@ -2309,14 +2309,16 @@ import { withCsrf, mount, envelope, hug } from 'platform-ui/core';
     // own reconnect sends it as the Last-Event-ID header by itself.
     var SSE_LAST_REPLAY_ID = {};
     var SSE_REPLAY_ID_RE = /^k[0-9a-f]{6}\.\d+$/;
-    // A live KISS stream refused before it ever connected (a 429 at the
-    // server's per-address cap, most often: visitors behind one NAT share it)
-    // is opened again later instead of given up: its feeds pull meanwhile and
-    // go live again once it connects. By url: { attempts, timer }. The first
-    // wait is the server's Retry-After (30 s), then it doubles up to 5 min,
-    // each with jitter so the tabs of one address do not come back together.
-    // An EventSource cannot read the status, so a 401 is retried too; after
-    // KISS_RETRY_ATTEMPTS the feeds stop for good and the page is told.
+    // A live KISS stream that is refused (a 429 at the server's per-address
+    // cap, most often: visitors behind one NAT share it; a 502 of the proxy
+    // while the application restarts) is opened again later instead of given
+    // up: its feeds pull meanwhile and go live again once it connects.
+    // { attempts, timer, from: the first of the waits below }. One that never
+    // connected waits for the server's Retry-After (30 s) first, one that had
+    // been open starts sooner: a restart is over in seconds. Each wait has
+    // jitter so the tabs of one address do not come back together. An
+    // EventSource cannot read the status, so a 401 is retried too; after the
+    // last wait the feeds stop for good and the page is told.
     // By SESSION, not url: the page's first stream may carry a deferred
     // request id (expired after 120 s, then refused whatever the cap), and a
     // feed subscribed during the wait opens the plain live url; any live
@@ -2324,9 +2326,14 @@ import { withCsrf, mount, envelope, hug } from 'platform-ui/core';
     // plain live url, which the server admits exactly as the first one: a
     // live request never takes the deferred door (SseRequestGuard).
     var KISS_RETRY = {};
-    var KISS_RETRY_BASE_MS = 30000;
-    var KISS_RETRY_MAX_MS = 300000;
-    var KISS_RETRY_ATTEMPTS = 6;
+    var KISS_RETRY_WAITS_MS = [5000, 15000, 30000, 60000, 120000, 240000, 300000, 300000];
+    var KISS_RETRY_NEVER_OPEN = 2; // the first wait of a stream that never connected
+    // A refused drain is asked for again too: what it was to bring waits on
+    // the server. The first wait is short, since the form that asked is still
+    // held (REST_OF_ANSWER_MS).
+    var DRAIN_RETRY = null; // { attempts, timer } while an answer waits
+    var DRAIN_RETRY_WAITS_MS = [500, 2000, 8000, 30000];
+    var SSE_CLOSED = 2; // EventSource.CLOSED: the browser gave the stream up
 
     function withReplayId(url) {
         var last = SSE_LAST_REPLAY_ID[url];
@@ -2621,26 +2628,24 @@ import { withCsrf, mount, envelope, hug } from 'platform-ui/core';
                 error: err,
                 url: url
             });
-            // A KISS stream that fails before it EVER connected: the browser's
-            // own reconnect would hammer it every few seconds, so close it. A
-            // live one is opened again later (refusedKissStream) while its
-            // feeds pull; any other cannot stream on this page and every feed
-            // falls back to pull. A stream that drops after connecting stays
-            // on the browser's own reconnect, and the `reconnected` signal
-            // re-subscribes.
-            if (url.indexOf(KISS_PATH) !== -1 && !SSE_LAST_CONNECTED_AT[url]) {
+            // A KISS stream that drops after connecting stays on the browser's
+            // own reconnect, and the `reconnected` signal re-subscribes. The
+            // browser gives up at the first answer that is no stream (a 429, a
+            // 502), and one that never connected it would ask for every few
+            // seconds: both are closed here and opened again after a wait.
+            if (url.indexOf(KISS_PATH) !== -1 && (!SSE_LAST_CONNECTED_AT[url] || source.readyState === SSE_CLOSED)) {
                 try { source.close(); } catch (closeErr) { /* ignore */ }
                 var failedIdx = ATTACHED_SSE_CONNECTIONS.indexOf(entry);
                 if (failedIdx >= 0) {
                     ATTACHED_SSE_CONNECTIONS.splice(failedIdx, 1);
                 }
-                if (url.indexOf('mode=' + SSE_TRANSPORT_MODE_LIVE) !== -1 && kissSessionOf(url) !== null) {
-                    refusedKissStream(kissSessionOf(url));
-                } else if (kissSessionOf(url) === null || !KISS_RETRY[kissSessionOf(url)]) {
-                    // A drain refused while the session's live stream waits to
-                    // be opened again leaves the feeds to that retry: dropped
-                    // here, they could not resume when it connects.
+                if (kissSessionOf(url) === null) {
                     failAllSubscriptions();
+                } else if (url.indexOf('mode=' + SSE_TRANSPORT_MODE_LIVE) !== -1) {
+                    refusedKissStream(kissSessionOf(url), url);
+                } else {
+                    // The feeds ride the live stream: a drain takes none with it.
+                    refusedDrain(url);
                 }
             }
         };
@@ -3190,22 +3195,27 @@ import { withCsrf, mount, envelope, hug } from 'platform-ui/core';
     }
 
     /**
-     * A live KISS stream of this session was refused before it ever
-     * connected: its feeds pause (each pulls once) and the plain live stream
-     * is opened again after a wait. A refusal while a wait is already running
-     * (a feed subscribed in the meantime opened it at once) only pauses. A
-     * wait that ends while another live stream of the session is still
-     * opening leaves it to that one. After KISS_RETRY_ATTEMPTS every feed
-     * stops for good and the page hears it.
+     * A live KISS stream of this session was refused: its feeds pause (each
+     * pulls once) and the plain live stream is opened again after a wait. A
+     * refusal while a wait is already running (a feed subscribed in the
+     * meantime opened it at once) only pauses. A wait that ends while another
+     * live stream of the session is still opening leaves it to that one. After
+     * the last wait every feed stops for good and the page hears it.
      */
-    function refusedKissStream(sessionId) {
+    function refusedKissStream(sessionId, refusedUrl) {
         var url = buildKissUrl(sessionId, SSE_TRANSPORT_MODE_LIVE);
+        // The page's first stream may have had another url (its deferred
+        // parts): the plain one goes on from where that one was.
+        [SSE_LAST_CONNECTED_AT, SSE_WAS_LIVE, SSE_LAST_REPLAY_ID].forEach(function (kept) {
+            if (kept[refusedUrl]) kept[url] = kept[refusedUrl];
+        });
         pauseSubscriptions();
-        var retry = KISS_RETRY[sessionId] || (KISS_RETRY[sessionId] = { attempts: 0, timer: null });
+        var retry = KISS_RETRY[sessionId]
+            || (KISS_RETRY[sessionId] = { attempts: 0, timer: null, from: SSE_LAST_CONNECTED_AT[url] ? 0 : KISS_RETRY_NEVER_OPEN });
         if (retry.timer !== null) {
             return;
         }
-        if (retry.attempts >= KISS_RETRY_ATTEMPTS) {
+        if (retry.from + retry.attempts >= KISS_RETRY_WAITS_MS.length) {
             delete KISS_RETRY[sessionId];
             failAllSubscriptions();
             emitTransportEvent('semitexa:ui-sse:unavailable', { url: url, retrying: false, attempts: retry.attempts });
@@ -3214,20 +3224,29 @@ import { withCsrf, mount, envelope, hug } from 'platform-ui/core';
             }
             return;
         }
-        var delay = Math.min(KISS_RETRY_BASE_MS * Math.pow(2, retry.attempts), KISS_RETRY_MAX_MS);
-        delay = Math.round(delay * (0.8 + 0.4 * Math.random()));
+        var delay = jittered(KISS_RETRY_WAITS_MS[retry.from + retry.attempts]);
         emitTransportEvent('semitexa:ui-sse:unavailable', { url: url, retrying: true, attempts: retry.attempts, retryInMs: delay });
         if (retry.attempts === 0 && typeof console !== 'undefined' && console.warn) {
             console.warn('[semitexa-ui] the live stream was refused; the page pulls its feeds and opens the stream again in ' + Math.round(delay / 1000) + ' s.');
         }
         retry.timer = setTimeout(function () {
-            retry.timer = null;
             retry.attempts++;
-            if (KISS_RETRY[sessionId] !== retry || hasLiveSseConnection(sessionId)) {
-                return;
-            }
-            attachSse({ url: url });
+            openKissAgain(sessionId);
         }, delay);
+    }
+
+    /** The wait of a refused live stream is over. */
+    function openKissAgain(sessionId) {
+        clearTimeout(KISS_RETRY[sessionId].timer);
+        KISS_RETRY[sessionId].timer = null;
+        if (!hasLiveSseConnection(sessionId)) {
+            attachSse({ url: buildKissUrl(sessionId, SSE_TRANSPORT_MODE_LIVE) });
+        }
+    }
+
+    /** A wait up to a fifth shorter or longer. */
+    function jittered(ms) {
+        return Math.round(ms * (0.8 + 0.4 * Math.random()));
     }
 
     /** The session id a KISS url addresses, or null. */
@@ -3559,29 +3578,84 @@ import { withCsrf, mount, envelope, hug } from 'platform-ui/core';
     // closure work and keeps the wire log clean.
     var drainOnDemandArmed = false;
     var drainOnDemandOpened = false;
-    // Streamed answers that arrived while a drain was already open: the server
-    // may have queued them just as that drain was closing, so a close with any
-    // outstanding reopens once. Without this a drain page received only its
-    // FIRST streamed answer — every later one waited on the server for good.
-    var drainStreamedWhileOpen = 0;
+    // Streamed answers that arrived while a drain was already open, or that a
+    // refused one did not bring: the server may have queued them just as that
+    // drain was closing, so a close with any outstanding reopens once. Without
+    // this a drain page received only its FIRST streamed answer — every later
+    // one waited on the server for good.
+    var drainOutstanding = 0;
+
+    function openDrain() {
+        drainOnDemandOpened = true;
+        drainOutstanding = 0;
+        // Read at each use: the listeners below outlive the page that armed them.
+        attachSse({ url: buildKissUrl(readPageSseSessionId(), SSE_TRANSPORT_MODE_DRAIN) });
+    }
+
+    /** No drain of this page waits to be opened again. */
+    function endDrainWait() {
+        if (DRAIN_RETRY !== null) clearTimeout(DRAIN_RETRY.timer);
+        DRAIN_RETRY = null;
+    }
+
+    /**
+     * A drain of the page was refused (a 429, a 502) or never connected. Left
+     * at that, it took every later answer of the page with it: a drain was
+     * thought to be open. The next answer opens one at once, and what this one
+     * was to bring is asked for again after a wait; after the last wait the
+     * page says that it is behind. The page's first drain brings its deferred
+     * parts, which semitexa-twig.js asks for over HTTP when they do not come:
+     * it is asked for again only for an answer that waited on it.
+     */
+    function refusedDrain(url) {
+        if (!drainOnDemandArmed || kissSessionOf(url) !== readPageSseSessionId()) {
+            return; // whoever attached it owns it
+        }
+        if (url.indexOf('deferred_request_id=') === -1) {
+            drainOnDemandOpened = false;
+            drainOutstanding++;
+        }
+        if (drainOutstanding === 0 || (DRAIN_RETRY !== null && DRAIN_RETRY.timer !== null)) {
+            return;
+        }
+        var retry = DRAIN_RETRY || (DRAIN_RETRY = { attempts: 0, timer: null });
+        if (retry.attempts >= DRAIN_RETRY_WAITS_MS.length) {
+            DRAIN_RETRY = null;
+            emitTransportEvent('semitexa:ui-sse:unavailable', { url: url, retrying: false, attempts: retry.attempts });
+            announceStreamExpired(url);
+            return;
+        }
+        var delay = jittered(DRAIN_RETRY_WAITS_MS[retry.attempts]);
+        emitTransportEvent('semitexa:ui-sse:unavailable', { url: url, retrying: true, attempts: retry.attempts, retryInMs: delay });
+        retry.timer = setTimeout(function () {
+            retry.attempts++;
+            openDrainAgain();
+        }, delay);
+    }
+
+    /** The wait of a refused drain is over: unless an answer has opened one since. */
+    function openDrainAgain() {
+        clearTimeout(DRAIN_RETRY.timer);
+        DRAIN_RETRY.timer = null;
+        if (!drainOnDemandOpened) {
+            openDrain();
+        }
+    }
 
     function armDrainOnDemand() {
         if (drainOnDemandArmed) {
             return;
         }
         drainOnDemandArmed = true;
-        // Read at each use: these listeners outlive the page that armed them.
-        var drainUrl = function () { return buildKissUrl(readPageSseSessionId(), SSE_TRANSPORT_MODE_DRAIN); };
         document.addEventListener('semitexa:ui-sse:close', function (ev) {
             var url = ev && ev.detail ? ev.detail.url : '';
             if (typeof url !== 'string' || url.indexOf('mode=' + SSE_TRANSPORT_MODE_DRAIN) === -1) {
                 return;
             }
             drainOnDemandOpened = false;
-            if (drainStreamedWhileOpen > 0) {
-                drainStreamedWhileOpen = 0;
-                drainOnDemandOpened = true;
-                attachSse({ url: drainUrl() });
+            endDrainWait();
+            if (drainOutstanding > 0) {
+                openDrain();
             }
         }, false);
         document.addEventListener('semitexa:ui-event:dispatched', function (ev) {
@@ -3611,12 +3685,10 @@ import { withCsrf, mount, envelope, hug } from 'platform-ui/core';
             // it would take the session over and cancel the deferred slots it is
             // still rendering (its URL differs, so attachSse would not merge them).
             if (drainOnDemandOpened || hasDrainSseConnection(readPageSseSessionId())) {
-                drainStreamedWhileOpen += streamed;
+                drainOutstanding += streamed;
                 return;
             }
-            drainOnDemandOpened = true;
-            drainStreamedWhileOpen = 0;
-            attachSse({ url: drainUrl() });
+            openDrain();
         }, false);
     }
 
@@ -3711,6 +3783,7 @@ import { withCsrf, mount, envelope, hug } from 'platform-ui/core';
             clearTimeout(KISS_RETRY[pageStreamSession].timer);
             delete KISS_RETRY[pageStreamSession];
         }
+        endDrainWait();
     }
 
     /**
@@ -3723,7 +3796,7 @@ import { withCsrf, mount, envelope, hug } from 'platform-ui/core';
         closePageStreams();
         if (frameBacklog !== null) frameBacklog = {};
         drainOnDemandOpened = false;
-        drainStreamedWhileOpen = 0;
+        drainOutstanding = 0;
         maybeAutoOpenSse();
         setTimeout(rehomeSubscriptions, 0);
     }
@@ -3739,7 +3812,8 @@ import { withCsrf, mount, envelope, hug } from 'platform-ui/core';
      *
      * Healthy (OPEN) connections are left untouched. Cleanly-drained
      * one-shot streams are already removed from ATTACHED_SSE_CONNECTIONS by
-     * their `close` handler, so they are never revived here.
+     * their `close` handler, so they are never revived here. A refused one
+     * that waits to be opened again is opened now: somebody looks at the page.
      */
     function reviveSseConnections() {
         if (typeof EventSource !== 'function') {
@@ -3762,6 +3836,10 @@ import { withCsrf, mount, envelope, hug } from 'platform-ui/core';
             // attachSse de-dupes by url; we removed the dead entry first, so
             // a fresh EventSource opens for the same url.
             attachSse({ url: entry.url });
+        }
+        Object.keys(KISS_RETRY).forEach(openKissAgain);
+        if (DRAIN_RETRY !== null) {
+            openDrainAgain();
         }
     }
 

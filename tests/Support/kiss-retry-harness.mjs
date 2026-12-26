@@ -4,15 +4,17 @@
 // request id (its first stream carries it), mode the page's transport mode
 // (live by default), locale the language the page names. A step is {subscribe: '<feed>'} (a feed subscribes
 // through window.SemitexaUi.sse), {refuse: true} (the newest open stream fails
-// before it connected, as a 429 does), {connect: true} (the newest open stream
-// connects), {elapse: ms} (the clock moves; timeouts due fire) or {swap: true | '<session>'}
+// as a 429 or a 502 does: the browser gives it up, whatever it was before), {drop: true} (its connection
+// breaks, and the browser itself will ask again), {connect: true} (the newest open stream
+// connects; {connect: '<id>'}: and its frame has that id), {visible: true} (the tab comes to the front),
+// {attach: '<url>'} (a script of the application attaches a stream of its own), {elapse: ms} (the clock moves; timeouts due fire) or {swap: true | '<session>'}
 // (a shell navigation swapped the page in, with a session of its own when named, in the step's `locale`), {deny: '<feed>'} (the server answers
 // that feed's latest subscribe with `ui.error`, or with the step's `as`; '' names an
 // id nobody holds), {frame: '<feed>'} (its rows, or the step's `rows`, arrive), {view: '<feed>'}
 // and {leave: '<feed>'} (its consumer sends a view, or unsubscribes), {dispatched: true} (a UI event's
 // answer streamed a patch: a drain page opens its drain) or {close: true} (the
-// newest open stream gets the server's `close` frame).
-// stdout: the streams the page opened (url, closed) and the language each names, what each feed heard
+// newest open stream gets the server's `close` frame, with the step's `reason`).
+// stdout: the streams the page opened (url, closed), the language each names and the place it goes on from, what each feed heard
 // (unavailable with its paused flag, resumed), the stream controls posted
 // through HUG, the transport events the page heard, and the timeouts left.
 import { readFileSync } from 'node:fs';
@@ -54,6 +56,8 @@ const fakeDocument = {
         if (ev.type.startsWith('semitexa:ui-sse:')) {
             const d = ev.detail || {};
             heard.push({ type: ev.type, retrying: d.retrying, attempts: d.attempts, retryInMs: d.retryInMs });
+        } else if (ev.type === 'semitexa:ui-toast') {
+            heard.push({ type: ev.type, message: ev.detail.message });
         }
         (docListeners[ev.type] || []).slice().forEach((fn) => fn(ev));
         return true;
@@ -120,17 +124,26 @@ for (const step of scenario.steps) {
     } else if (step.refuse) {
         const s = newestOpen();
         if (!s) { throw new Error('no open stream to refuse'); }
-        s.onerror && s.onerror(new FakeEvent('error'));
+        s.readyState = 2;
+        s.onerror(new FakeEvent('error'));
+    } else if (step.drop) {
+        const s = newestOpen();
+        s.readyState = 0;
+        s.onerror(new FakeEvent('error'));
+    } else if (step.attach) {
+        fakeWindow.SemitexaUi.sse.attach({ url: step.attach });
+    } else if (step.visible) {
+        fakeDocument.dispatchEvent(new FakeEvent('visibilitychange'));
     } else if (step.connect) {
         const s = newestOpen();
         if (!s) { throw new Error('no open stream to connect'); }
         s.readyState = 1;
-        (s.listeners.connected || []).forEach((fn) => fn({ data: '{}' }));
+        (s.listeners.connected || []).forEach((fn) => fn({ data: '{}', target: s, lastEventId: typeof step.connect === 'string' ? step.connect : '' }));
     } else if (step.dispatched) {
         fakeDocument.dispatchEvent(new FakeEvent('semitexa:ui-event:dispatched', { detail: { response: { streamedPatchCount: 1 } } }));
     } else if (step.close) {
         const s = newestOpen();
-        (s.listeners.close || []).forEach((fn) => fn({ data: '{}' }));
+        (s.listeners.close || []).forEach((fn) => fn({ data: JSON.stringify(step.reason ? { reason: step.reason } : {}) }));
     } else if (typeof step.deny === 'string') {
         const asked = hugs.filter((h) => h.op === 'subscribe' && h.feed === step.deny).pop();
         const data = JSON.stringify({ _type: step.as || 'ui.error', streaming_id: asked ? asked.id : 'sse_nobody', error: step.error || 'subscribe_limit' });
@@ -160,6 +173,7 @@ for (const step of scenario.steps) {
 process.stdout.write(JSON.stringify({
     streams: streams.map((s) => ({ kiss: s.url.includes('/__semitexa_kiss'), live: s.url.includes('mode=live'), deferred: s.url.includes('deferred_request_id='), closed: s.closed })),
     languages: streams.map((s) => new URL(s.url, 'http://localhost').searchParams.get('locale')),
+    places: streams.map((s) => new URL(s.url, 'http://localhost').searchParams.get('last_event_id')),
     feeds,
     rows,
     hugs,
