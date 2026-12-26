@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Semitexa\PlatformUi\Tests\Integration;
 
 use PHPUnit\Framework\Attributes\Test;
+use PHPUnit\Framework\Attributes\TestWith;
 use PHPUnit\Framework\TestCase;
 use ReflectionClass;
 use Semitexa\Core\Attribute\SatisfiesServiceContract;
@@ -368,9 +369,11 @@ final class PlatformUiResponseDispatcherTest extends TestCase
     }
 
     #[Test]
-    public function publisher_failure_falls_back_to_inline_patches(): void
+    #[TestWith([0])]
+    #[TestWith([1])]
+    public function publisher_failure_falls_back_to_inline_patches(int $passedOn): void
     {
-        $publisher = new ThrowingCanonicalUiMessagePublisher();
+        $publisher = new ThrowingCanonicalUiMessagePublisher($passedOn);
         $adapter = $this->newAdapter()->withPublisher($publisher);
 
         $envelope = $this->envelope($this->submitCtxWithSub('sse_session_beta'), [
@@ -384,10 +387,12 @@ final class PlatformUiResponseDispatcherTest extends TestCase
 
         // Publisher threw → patches were NOT durably delivered via
         // SSE. The adapter falls back to inline so the dispatch
-        // outcome is still observable to the client.
+        // outcome is still observable to the client, and says how many may
+        // still come by the stream: those passed on, and the one that failed.
         self::assertSame('accepted', $result->status);
-        self::assertNotEmpty($result->body['patches']);
-        self::assertArrayNotHasKey('streamedPatchCount', $result->body);
+        self::assertSame($this->newAdapter()->dispatch($envelope, $this->verifyClaims($envelope))->body['patches'], $result->body['patches']);
+        self::assertGreaterThan($passedOn, count($result->body['patches']));
+        self::assertSame($passedOn + 1, $result->body['streamedPatchCount']);
     }
 
     #[Test]
@@ -756,9 +761,14 @@ final class RecordingCanonicalUiMessagePublisher implements CanonicalUiMessagePu
  */
 final class ThrowingCanonicalUiMessagePublisher implements CanonicalUiMessagePublisherInterface
 {
+    /** @param int $passesOn how many messages it takes before it fails */
+    public function __construct(private int $passesOn = 0) {}
+
     public function publish(string $sessionId, UiSseMessageInterface $message): void
     {
-        throw new \RuntimeException('canonical publisher test failure');
+        if ($this->passesOn-- <= 0) {
+            throw new \RuntimeException('canonical publisher test failure');
+        }
     }
 
     public function publishToUser(string $userId, UiSseMessageInterface $message): int

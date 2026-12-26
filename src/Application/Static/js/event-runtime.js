@@ -1017,7 +1017,8 @@ import { withCsrf, mount, envelope, hug } from 'platform-ui/core';
                     try { parsed = text ? JSON.parse(text) : null; } catch (parseErr) {
                         parsed = null;
                     }
-                    answered(question, resp.ok && parsed ? parsed.streamedPatchCount || 0 : Infinity);
+                    // A refusal announces none; an error of the server, or of a gateway before it, says nothing of them.
+                    answered(question, parsed && resp.status < 500 ? parsed.streamedPatchCount || 0 : Infinity);
                     if (resp.ok) {
                         emitTransportEvent('semitexa:ui-event:dispatched', {
                             captured: captured,
@@ -1105,7 +1106,8 @@ import { withCsrf, mount, envelope, hug } from 'platform-ui/core';
     //
     // A field's event, or the form's own, takes along what is typed in the
     // form (collectFormValuesSnapshot). So what the server draws in answer can
-    // be just that, and not what it has: `captured.askedIn` is the form's root.
+    // be just that, and not what it has: `captured.asked` is the question, `in`
+    // the form's root.
     //
     // A person who leaves a field by pressing Reset asks what is wrong with
     // its value and takes the value back at once: the verdict on it is no
@@ -1116,7 +1118,7 @@ import { withCsrf, mount, envelope, hug } from 'platform-ui/core';
     // that answer announced have come by the stream, before it or after. One
     // whose patches never come (the stream broke) stays with the page.
     var RESETS = new WeakMap(); // form -> how many times it was reset
-    var ASKED = [];             // [{ id: correlationId, askedIn, askedBy: instance, form: a field's, resets, came: patches, of: how many }], oldest first
+    var ASKED = [];             // [{ id: correlationId, in: the form's root, by: instance, form: a field's, resets, came: patches, of: how many, done }], oldest first
 
     document.addEventListener('reset', function (ev) {
         RESETS.set(ev.target, resetsOf(ev.target) + 1);
@@ -1128,17 +1130,19 @@ import { withCsrf, mount, envelope, hug } from 'platform-ui/core';
 
     /** One that was not asked in a form. */
     function askedElsewhere() {
-        return { askedIn: null, askedBy: null, form: null, came: 0, of: null };
+        return { in: null, by: null, form: null, came: 0, of: null };
     }
 
     function rememberAsked(captured, correlationId) {
         var root = instanceRoot(captured.instanceId);
-        captured.askedIn = root && root.closest('[data-ui-form-aggregate="1"][data-ui-component-instance-id]');
-        if (!captured.askedIn) return askedElsewhere();
-        captured.askedBy = captured.instanceId;
-        var form = captured.component === 'platform.field' && captured.element ? captured.element.closest('form') : null;
-        ASKED.push({ id: correlationId, askedIn: captured.askedIn, askedBy: captured.askedBy, form: form, resets: captured.resets, came: 0, of: null });
-        return ASKED[ASKED.length - 1];
+        var within = root && root.closest('[data-ui-form-aggregate="1"][data-ui-component-instance-id]');
+        captured.asked = askedElsewhere();
+        if (within) {
+            var form = captured.component === 'platform.field' && captured.element ? captured.element.closest('form') : null;
+            captured.asked = { id: correlationId, in: within, by: captured.instanceId, form: form, resets: captured.resets, came: 0, of: null, done: false };
+            ASKED.push(captured.asked);
+        }
+        return captured.asked;
     }
 
     /** HUG has answered it, or never will: the page's stream brings `streamed` patches, Infinity when nobody can say. */
@@ -1156,7 +1160,10 @@ import { withCsrf, mount, envelope, hug } from 'platform-ui/core';
     }
 
     function forgetTheDone() {
-        ASKED = ASKED.filter(function (asked) { return asked.of === null || asked.came < asked.of; });
+        ASKED = ASKED.filter(function (asked) {
+            asked.done = asked.of !== null && asked.came >= asked.of;
+            return !asked.done;
+        });
     }
 
     function overtakenByReset(asked) {
@@ -2657,8 +2664,7 @@ import { withCsrf, mount, envelope, hug } from 'platform-ui/core';
         var pseudoCaptured = componentInstanceId !== null
             ? { instanceId: componentInstanceId, source: 'sse-canonical' }
             : { source: 'sse-canonical' };
-        pseudoCaptured.askedIn = question.askedIn;
-        pseudoCaptured.askedBy = question.askedBy;
+        pseudoCaptured.asked = question;
         applyOnePatchForSse(patch, pseudoCaptured, 0);
     }
 
