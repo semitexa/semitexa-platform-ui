@@ -428,11 +428,11 @@ final class PlatformUiResponseDispatcher implements UiResponseDispatcherInterfac
                     break;
                 }
             }
-            // Partial publish — the answer brings all of them itself. The
-            // few that already reached the stream get re-applied from the
-            // inline batch (idempotent for the safe `setText` / `setValue` /
-            // `setAttribute` op set), and are counted: one of them that comes
-            // after the answer is known for what it answers.
+            // Partial publish — the answer brings all of them itself, and says
+            // how many the stream may bring as well. The page leaves out those
+            // it has had, the first ones, and takes no later one for more than
+            // a copy (js/event-runtime.js): an `append` is no two rows, and a
+            // `reset` does not come over what was typed since.
             if ($publishedAll) {
                 $inlinePatches = [];
             }

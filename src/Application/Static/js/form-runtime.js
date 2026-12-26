@@ -66,14 +66,16 @@ mount(FORM, {
         const id = root.getAttribute('data-ui-component-instance-id');
         const status = () => form.querySelector(':scope > [data-ui-patch-target="form-status"]');
         const firstStatus = status()?.textContent ?? '';
-        // By the fields' names: what the server has, and the submits on their way. Each says what it `took` along, as
-        // its answer has made it: one may be answered after the next was sent.
+        // By the fields' names: what the server has, and, for each submit on its way, what it `took` along, as its
+        // answer has made it: one may be answered after the next was sent.
         let { saved, sent } = kept.get(root) ?? { saved: {}, sent: [] };
         // What the server is changing in the page now, the innermost first (a page may draw a part again as soon as
         // it hears of another): what was in the form before, and what was asked in it that the change is an answer to.
         const updates = [];
         let dirty = false;
         let planned = false;
+
+        const fieldWith = (instance) => fieldsOf(root).find((field) => field.id === instance);
 
         /** What is in the fields, and what they were drawn with: a field somebody is typing in keeps the text. */
         const contents = () => [forms.values(root), drawnValues(root)];
@@ -147,32 +149,32 @@ mount(FORM, {
         ['input', 'change'].forEach((name) => ctx.on(root, name, look));
         // A submit is the one event a form sends of its own.
         ctx.on(document, 'semitexa:ui-event:dispatching', ({ detail: { captured } }) => {
-            if (captured.instanceId !== id) return;
-            captured.asked.took = forms.values(root);
-            sent = [...sent.filter((submit) => !submit.done), captured.asked];
+            if (captured.instanceId === id) sent = [...sent.filter(({ asked }) => !asked.done), { asked: captured.asked, took: forms.values(root) }];
         });
         ctx.on(document, 'semitexa:ui-update:before', ({ detail: { captured } }) => {
             const asked = captured?.asked?.in === root ? captured.asked : null;
-            updates.unshift({ asked, field: fieldsOf(root).find((field) => field.id === asked?.by), before: contents() });
+            updates.unshift({ asked, submit: sent.find((submit) => submit.asked === asked), field: fieldWith(asked?.by), before: contents() });
         });
         // What the submit took along, as its answer has made it: whatever else is in a field by now came there while
         // it was on its way. A page that saves the form in a way of its own has saved what is there.
         ctx.on(root, 'ui-form:accepted', () => {
-            saved = { ...(updates[0]?.asked?.took ?? forms.values(root)) };
+            saved = { ...(updates[0]?.submit?.took ?? forms.values(root)) };
             // At once: the answer may leave the page next.
             tell();
         });
-        ctx.on(document, 'semitexa:ui-update:after', ({ detail: { keptValues } }) => {
-            const { asked, field, before: [was, wasDrawn] } = updates.shift();
+        ctx.on(document, 'semitexa:ui-update:after', ({ detail: { keptValues, patch } }) => {
+            const { asked, submit: its, field, before: [was, wasDrawn] } = updates.shift();
             if (!keptValues) {
                 const [now, drawn] = contents();
+                // A value it sets is written, also where the person has typed the very same meanwhile.
+                const set = patch?.op === 'setValue' ? fieldWith(patch.target?.instance)?.name : undefined;
                 Object.keys(now).forEach((name) => {
-                    const written = !same(now[name], was[name]);
+                    const written = name === set || !same(now[name], was[name]);
                     if (!asked && (written || !same(drawn[name], wasDrawn[name]))) saved[name] = written ? now[name] : drawn[name];
                     // What a field is told of itself, or in answer to another submit, is what was sent, if that was
                     // in it; what it fills in another was not.
                     if (written) sent.forEach((submit) => {
-                        if (!asked || asked === submit || ((asked.took || field?.name === name) && same(was[name], submit.took[name]))) submit.took[name] = now[name];
+                        if (!asked || its === submit || ((its || field?.name === name) && same(was[name], submit.took[name]))) submit.took[name] = now[name];
                     });
                 });
             }
