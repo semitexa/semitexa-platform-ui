@@ -856,11 +856,12 @@ test.describe('platform.form says whether it holds changes nobody saved', () => 
         await expect(form).not.toHaveAttribute('data-ui-form-dirty');
     });
 
-    for (const [what, submits, since, op] of [
+    for (const [what, submits, since, op, part = 'input'] of [
         ['what the server makes of a value is what each submit took along that had it', 2, null, 'setValue'],
         ['a field it draws again with another value is what each submit took along that had the first', 2, null, 'replace'],
         ['what the answer to a submit writes over a newer text is saved with it', 1, 'bea@example.test', 'setValue'],
         ['what it writes is saved also when the very same was typed meanwhile', 1, 'ada@example.test', 'setValue'],
+        ['a newer text is not saved with it where it could not write', 1, 'bea@example.test', 'setValue', 'nowhere'],
     ] as const) {
         test(what, async ({ page }) => {
             const { form, field, input, save } = parts(await open(page, 'area', { which: 'lifecycle' }));
@@ -872,7 +873,7 @@ test.describe('platform.form says whether it holds changes nobody saved', () => 
 
                 return copy.outerHTML;
             });
-            const writes: Patch = op === 'setValue' ? { op, target: email, value: 'ada@example.test' } : { op, target: { instance: email.instance }, value: drawn };
+            const writes: Patch = op === 'setValue' ? { op, target: { ...email, part }, value: 'ada@example.test' } : { op, target: { instance: email.instance }, value: drawn };
             await page.evaluate(() => document.addEventListener('ui-form:accepted', () => (window as unknown as { told: string[] }).told.push('accepted')));
             let come = () => {};
             const late = new Promise<void>((done) => { come = done; });
@@ -895,9 +896,10 @@ test.describe('platform.form says whether it holds changes nobody saved', () => 
             await input('newsletter_email').dispatchEvent('change');
             await expect.poll(async () => (await told(page)).filter((what) => what === 'accepted')).toHaveLength(submits);
             await settled(page);
-            await expect(input('newsletter_email')).toHaveValue('ada@example.test');
-            await expect(form).not.toHaveAttribute('data-ui-form-dirty');
-            expect(await told(page), 'known with the first acceptance').toEqual(['dirty true', 'dirty false', ...Array(submits).fill('accepted')]);
+            const written = part === 'input';
+            await expect(input('newsletter_email')).toHaveValue(written ? 'ada@example.test' : 'bea@example.test');
+            await expect(form.and(page.locator('[data-ui-form-dirty]'))).toHaveCount(written ? 0 : 1);
+            expect(await told(page), 'known with the first acceptance').toEqual(['dirty true', ...(written ? ['dirty false'] : []), ...Array(submits).fill('accepted')]);
         });
     }
 

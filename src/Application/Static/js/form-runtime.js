@@ -169,7 +169,7 @@ mount(FORM, {
                 // A value it sets is written, also where the person has typed the very same meanwhile.
                 const set = patch?.op === 'setValue' ? fieldWith(patch.target?.instance)?.name : undefined;
                 Object.keys(now).forEach((name) => {
-                    const written = name === set || !same(now[name], was[name]);
+                    const written = (name === set && same(now[name], patch.value)) || !same(now[name], was[name]);
                     if (!asked && (written || !same(drawn[name], wasDrawn[name]))) saved[name] = written ? now[name] : drawn[name];
                     // What a field is told of itself, or in answer to another submit, is what was sent, if that was
                     // in it; what it fills in another was not.
