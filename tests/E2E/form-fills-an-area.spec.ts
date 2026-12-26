@@ -131,27 +131,33 @@ type Question = { semanticEvent?: string; correlationId?: string; payload?: { va
 type Patch = { op: string; target: { instance: string; part?: string; name?: string }; value?: string; attribute?: string };
 /**
  * With status 0 it is lost on its way, with 502 a gateway answers for it, with 500 the server says that it failed. The page's stream
- * has the patches of a `late` one only then, and the answer itself comes `after` that. When the stream `failed` after so many of its
- * patches, it brings them all itself, and says that the stream may have one more.
+ * has the patches of a `late` one only then, those of a `slow` one keep the stream waiting that is opened for them, and the answer
+ * itself comes `after` that. When the stream `failed` after so many of its patches, it brings them all itself, and says that the
+ * stream may have one more.
  */
-type Answer = { status?: number; late?: Promise<void>; after?: Promise<void>; failed?: number; json: { patches?: Patch[] } & Record<string, unknown> };
+type Answer = { status?: number; late?: Promise<void>; slow?: Promise<void>; after?: Promise<void>; failed?: number; json: { patches?: Patch[] } & Record<string, unknown> };
 /** How patches come: with the answer, or, to a page that has a stream, as frames of it that name the question. */
 const WAYS = ['on the page\'s stream', 'in the answer itself'] as const;
 
 /** Answers what `asks` picks of the events the page sends; the server answers the others. */
 async function answer(page: Page, asks: (question: Question) => Promise<Answer | null> | Answer | null, way: (typeof WAYS)[number] = 'in the answer itself'): Promise<void> {
     const waiting: string[] = [];
+    let opens: Promise<void> | undefined;
     if (way === 'on the page\'s stream') {
-        await page.route(/\/__semitexa_kiss\?/, (route) => route.fulfill({
-            contentType: 'text/event-stream',
-            body: `${waiting.splice(0).join('')}event: close\ndata: {"reason":"drain_complete","reconnect":false}\n\n`,
-        }));
+        await page.route(/\/__semitexa_kiss\?/, async (route) => {
+            await opens;
+            await route.fulfill({
+                contentType: 'text/event-stream',
+                body: `${waiting.splice(0).join('')}event: close\ndata: {"reason":"drain_complete","reconnect":false}\n\n`,
+            });
+        });
     }
     await page.route(HUG, async (route) => {
         const question = (route.request().postDataJSON() ?? {}) as Question;
         const answered = await asks(question);
         if (answered === null) return route.continue();
-        const { late, after, failed, ...said } = answered;
+        const { late, slow, after, failed, ...said } = answered;
+        opens = slow;
         if (way === 'in the answer itself') return route.fulfill(said);
         const all = said.json.patches ?? [];
         const frames = all.slice(0, failed).map((patch) => JSON.stringify({ _type: 'ui.patch', componentInstanceId: patch.target.instance, correlationId: question.correlationId, patch }));
@@ -1693,4 +1699,272 @@ test.describe('platform.form says whether it holds changes nobody saved', () => 
             await expect(form).toHaveAttribute('ui-state', 'invalid');
         });
     }
+});
+
+test.describe('platform.form is held until all of its answer is here', () => {
+    test.use({ viewport: { width: 900, height: 900 } });
+
+    /** Has the page tell whether the form is held, and which of `also` are of use, when a submit is answered, 1 s and 2 s later, and after each patch. */
+    const watched = (form: Locator, also: Record<string, string> = {}) => form.evaluate((root, also) => {
+        const { told } = window as unknown as { told: string[] };
+        const says = (when: string) => {
+            const held = [root.getAttribute('aria-busy') === 'true', root.querySelector<HTMLButtonElement>('button[type="submit"]')!.disabled].map((yes) => (yes ? 'held' : 'free'));
+            const usable = Object.keys(also).filter((name) => !root.querySelector(also[name])!.matches(':disabled, textarea:read-only'));
+            told.push(`${when}: ${[[...new Set(held)].join(' and '), ...usable].join(', ')}`);
+        };
+        for (const [name, what] of [['dispatched', 'answered'], ['failed', 'refused']]) {
+            document.addEventListener(`semitexa:ui-event:${name}`, (ev) => {
+                if ((ev as CustomEvent<{ captured: { event?: string } }>).detail.captured.event !== 'submit') return;
+                says(what);
+                for (const ms of [1000, 2000]) setTimeout(() => says(`${ms} ms later`), ms);
+            });
+        }
+        // Once all is done that the patch brings with it.
+        document.addEventListener('semitexa:ui-patch:applied', (ev) => queueMicrotask(() => says((ev as CustomEvent<{ patch: { op: string } }>).detail.patch.op)));
+    }, also);
+    const but = async (page: Page, what: RegExp) => (await told(page)).filter((line) => !what.test(line));
+    /** One button is of use only while the form is on its way, another one not then. */
+    const withButtons = (form: Locator) => form.locator('[data-ui-form-fields]').evaluate((el) => {
+        el.insertAdjacentHTML('beforeend', '<button type="button" id="stop" disabled ui-loading="removeAttribute(disabled)">Stop</button><button type="button" id="copy" ui-loading="addAttribute(disabled)">Copy</button>');
+    });
+    const PRESSED = { stop: '#stop', copy: '#copy', category: 'select[name="category"]', channels: 'select[name="channels[]"]', summary: 'textarea[name="summary"]' };
+
+    test('saved again as soon as it takes that, it is saved again, and what is typed after that stays', async ({ page }) => {
+        // The server's own answers. It empties the form once it has accepted what is in it.
+        const { form, input } = parts(await open(page, 'area', { which: 'lifecycle' }));
+        await form.evaluate(async (root) => {
+            const { told } = window as unknown as { told: string[] };
+            for (const what of ['submit', 'accepted', 'rejected', 'invalid']) root.addEventListener(`ui-form:${what}`, () => told.push(what));
+            const field = root.querySelector<HTMLInputElement>('input[name="newsletter_email"]')!;
+            const until = async (held: boolean) => { while (field.readOnly !== held) await new Promise((done) => { setTimeout(done); }); };
+            const type = (text: string) => {
+                field.value = text;
+                field.dispatchEvent(new Event('input', { bubbles: true }));
+            };
+            // As fast as only a script is, unless the stream comes from far away.
+            for (const text of ['ada@example.test', 'lin@example.test']) {
+                type(text);
+                root.querySelector<HTMLButtonElement>('button[type="submit"]')!.click();
+                await until(true);
+                await until(false);
+            }
+            type('bea@example.test');
+        });
+        await page.waitForTimeout(500);
+        expect(await but(page, /dirty/)).toEqual(['submit', 'accepted', 'submit', 'accepted']);
+        await expect(input('newsletter_email')).toHaveValue('bea@example.test');
+        await expect(form).toHaveAttribute('data-ui-form-dirty', '');
+    });
+
+    test('the page\'s stream has the rest, and it is sent no second time meanwhile', async ({ page }) => {
+        const { form, input, status, save } = parts(await open(page, 'area'));
+        const target = { instance: await instance(form) };
+        let come = () => {};
+        const slow = new Promise<void>((done) => { come = done; });
+        let submits = 0;
+        await answer(page, ({ semanticEvent }) => {
+            if (semanticEvent !== 'platform.form.submit') return patches();
+            submits++;
+
+            return { ...patches({ op: 'setText', target: { ...target, name: 'form-status' }, value: 'Kept' }, { op: 'dispatch', target, value: 'ui-form:accepted' }), slow };
+        }, 'on the page\'s stream');
+        await input('category').selectOption('news');
+        await watched(form);
+        await save.click();
+        await expect.poll(async () => (await told(page)).at(-1)).toBe('answered: held');
+        await expect(input('category')).toBeDisabled();
+        await expect(input('summary')).toHaveJSProperty('readOnly', true);
+        await form.locator(':scope > form').evaluate((el: HTMLFormElement) => el.requestSubmit());
+        come();
+        await expect(status).toHaveText('Kept');
+        await expect(form).not.toHaveAttribute('aria-busy');
+        await expect(input('category')).toBeEnabled();
+        await expect(input('summary')).toHaveJSProperty('readOnly', false);
+        expect(submits).toBe(1);
+        // A list to pick from is one of the values that were taken, though it takes no pick by then.
+        expect(await but(page, /later/)).toEqual(['dirty true', 'answered: held', 'setText: held', 'dirty false', 'dispatch: free']);
+    });
+
+    test('a stream that does not bring the rest holds it for no longer than two seconds', async ({ page }) => {
+        const { form, input, save } = parts(await open(page, 'area', { which: 'lifecycle' }));
+        const target = { instance: await instance(form) };
+        await answer(page, () => ({ ...patches({ op: 'dispatch', target, value: 'ui-form:accepted' }), late: new Promise(() => {}) }), 'on the page\'s stream');
+        await input('newsletter_email').fill('ada@example.test');
+        await watched(form);
+        await save.click();
+        await expect.poll(() => but(page, /dirty/)).toEqual(['answered: held', '1000 ms later: held', '2000 ms later: free']);
+        await expect(input('newsletter_email')).toBeEditable();
+    });
+
+    const never = new Promise<void>(() => {});
+    for (const [what, said, first] of [
+        ['has its patches with it', { late: never, failed: 1 }, 'answered: free'],
+        ['announces none', { json: { kind: 'patch', patches: [], debug: {}, dispatchId: 'uid_test' } }, 'answered: free'],
+        ['says nothing of patches', { late: never, status: 500 }, 'refused: free'],
+        ['is not the server\'s', { late: never, status: 502 }, 'refused: free'],
+    ] as [string, Partial<Answer>, string][]) {
+        test(`an answer that ${what} is all there is`, async ({ page }) => {
+            const { form, input, save } = parts(await open(page, 'area', { which: 'lifecycle' }));
+            const target = { instance: await instance(form) };
+            await answer(page, () => ({ ...patches({ op: 'dispatch', target, value: 'ui-form:accepted' }), ...said }), 'on the page\'s stream');
+            await input('newsletter_email').fill('ada@example.test');
+            await watched(form);
+            await save.click();
+            await expect.poll(async () => (await but(page, /dirty/))[0]).toBe(first);
+            await expect(input('newsletter_email')).toBeEditable();
+        });
+    }
+
+    test('what the rest of an answer draws is drawn on the form as it is without that, and stays', async ({ page }) => {
+        const { form, field, input } = parts(await open(page, 'area'));
+        const target = { instance: await instance(form) };
+        const summary = { instance: await instance(field('summary')), part: 'input' };
+        await withButtons(form);
+        const drawn = await form.evaluate((el) => {
+            const copy = el.cloneNode(true) as Element;
+            for (const off of ['select[name="category"]', '#copy']) copy.querySelector(off)!.setAttribute('disabled', '');
+            copy.querySelector('textarea[name="summary"]')!.textContent = 'Kept';
+            copy.querySelector('[data-ui-form-fields]')!.insertAdjacentHTML('beforeend', '<i id="wait" ui-loading="delay(9000)|show">Wait</i>');
+
+            return copy.outerHTML;
+        });
+        await answer(page, () => patches(
+            { op: 'setValue', target: summary, value: 'Kept' },
+            { op: 'morph', target, value: drawn },
+            { op: 'focus', target: summary },
+            { op: 'focus', target: { ...target, part: 'form' } },
+            { op: 'setValue', target: summary, value: 'Kept' },
+            { op: 'dispatch', target, value: 'ui-form:accepted' },
+        ), 'on the page\'s stream');
+        await watched(form, PRESSED);
+        await form.evaluate((root) => {
+            const { SemitexaUi } = window as unknown as { SemitexaUi: { morph(from: Element, to: Element): void } };
+            // The answer puts the focus into a text, and then into a list to pick from.
+            root.querySelector<HTMLElement>('[data-ui-part="form"]')!.focus = () => root.querySelector<HTMLElement>('select[name="channels[]"]')!.focus();
+            // The page draws something of its own as soon as the form is about to be drawn.
+            document.addEventListener('semitexa:ui-update:before', (ev) => {
+                const own = document.querySelector('#stop')!;
+                if ((ev as CustomEvent<{ patch?: { op: string } }>).detail.patch?.op === 'morph') SemitexaUi.morph(own, own.cloneNode(true) as Element);
+            });
+        });
+        await form.locator('button[type="submit"]').click();
+        await expect.poll(() => but(page, /later|dirty/)).toEqual(['answered: held', 'setValue: held', 'morph: held', 'focus: held', 'focus: held, channels', 'setValue: held, channels', 'dispatch: free, channels, summary']);
+        await expect(input('channels')).toBeFocused();
+        await expect(input('summary')).toHaveValue('Kept');
+        await expect(input('summary')).toBeEditable();
+        await expect(form.locator('#wait')).toBeHidden();
+        await expect(form).not.toHaveAttribute('data-ui-form-dirty');
+    });
+
+    test('what an answer disables and enables again is held as the rest are', async ({ page }) => {
+        const { form, field, input } = parts(await open(page, 'area'));
+        const target = { instance: await instance(form) };
+        const summary = await instance(field('summary'));
+        const [on, off] = await form.evaluate((el) => {
+            const copy = el.cloneNode(true) as Element;
+            const enabled = copy.outerHTML;
+            copy.querySelector('select[name="category"]')!.setAttribute('disabled', '');
+            copy.querySelector('textarea[name="summary"]')!.setAttribute('readonly', '');
+
+            return [enabled, copy.outerHTML];
+        });
+        await answer(page, () => patches(
+            { op: 'morph', target, value: off },
+            { op: 'setValue', target: { instance: summary, part: 'input' }, value: 'Kept' },
+            { op: 'morph', target, value: on },
+            { op: 'dispatch', target, value: 'ui-form:accepted' },
+        ), 'on the page\'s stream');
+        await watched(form, { category: PRESSED.category, channels: PRESSED.channels, summary: PRESSED.summary });
+        await form.locator('button[type="submit"]').click();
+        await expect.poll(() => but(page, /later|dirty/)).toEqual(['answered: held', 'morph: held', 'setValue: held', 'morph: held', 'dispatch: free, category, channels, summary']);
+        await expect(input('category')).toBeEnabled();
+        await expect(input('summary')).toBeEditable();
+    });
+
+    test('a patch that comes before the answer leaves it held, and what is of use meanwhile of use', async ({ page }) => {
+        const { form, field, input } = parts(await open(page, 'area'));
+        const summary = { instance: await instance(field('summary')), part: 'input' };
+        const terms = { instance: await instance(field('terms')), name: 'validation-message' };
+        await withButtons(form);
+        let answerNow = () => {};
+        const after = new Promise<void>((done) => { answerNow = done; });
+        let submitted = false;
+        await answer(page, ({ semanticEvent }) => {
+            if (semanticEvent !== 'platform.form.submit') return patches({ op: 'setText', target: terms, value: 'Read' });
+            submitted = true;
+
+            return { ...patches({ op: 'setValue', target: summary, value: 'Kept' }), after };
+        }, 'on the page\'s stream');
+        await watched(form, PRESSED);
+        expect(await form.evaluate((root) => {
+            const { SemitexaUi } = window as unknown as { SemitexaUi: { morph(from: Element, to: Element): void } };
+            const [button, own] = ['button[type="submit"]', '#stop'].map((what) => root.querySelector<HTMLButtonElement>(what)!);
+            button.focus();
+            button.click();
+            // The page draws something at once, while the button still has the focus of the press: newer Chromium
+            // leaves it there until the next frame. That is not a focus the server has put there.
+            SemitexaUi.morph(own, own.cloneNode(true) as Element);
+
+            return button.disabled;
+        })).toBe(true);
+        await expect.poll(() => submitted).toBe(true);
+        // Another answer opens the stream, and that brings what is there of the first.
+        await input('terms').check();
+        await expect.poll(() => but(page, /dirty/)).toEqual(['setValue: held, stop', 'setText: held, stop']);
+        answerNow();
+        await expect.poll(async () => (await but(page, /dirty/)).slice(2)).toEqual(['answered: free, copy, category, channels, summary']);
+    });
+
+    test('a field that is only looked at is held by nothing', async ({ page }) => {
+        const { field, input } = parts(await open(page, 'area'));
+        const said = { instance: await instance(field('category')), name: 'validation-message' };
+        let answerNow = () => {};
+        const after = new Promise<void>((done) => { answerNow = done; });
+        await answer(page, () => ({ ...patches({ op: 'setText', target: said, value: 'Read' }), late: never, after }), 'on the page\'s stream');
+        const answered = page.evaluate(() => new Promise<string>((done) => {
+            document.addEventListener('semitexa:ui-event:dispatched', () => {
+                const list = document.querySelector<HTMLSelectElement>('#around select[name="category"]')!;
+                done(`${list.disabled ? 'held' : 'free'}, ${list.closest('[aria-busy]') ? 'busy' : 'not busy'}`);
+            }, { once: true });
+        }));
+        await input('category').selectOption('news');
+        await expect(field('category')).toHaveAttribute('aria-busy', 'true');
+        await expect(input('category')).toBeEnabled();
+        answerNow();
+        expect(await answered).toBe('free, not busy');
+    });
+
+    for (const [when, drawn] of [['', false], [', also when it is drawn right after that', true]] as [string, boolean][]) test(`a form sent as soon as another one is accepted is held for all of its own answer${when}`, async ({ page }) => {
+        const area = await open(page, 'section beside');
+        const { form, field, save } = parts(area);
+        const second = area.locator('#section [data-ui-component="platform.form"]').filter({ has: page.locator('input[name="newsletter_email"]') });
+        const [one, two] = [{ instance: await instance(form) }, { instance: await instance(second) }];
+        const summary = { instance: await instance(field('summary')), part: 'input' };
+        const taken = (target: Patch['target']): Patch => ({ op: 'dispatch', target, value: 'ui-form:accepted' });
+        let answerNow = () => {};
+        const after = new Promise<void>((done) => { answerNow = done; });
+        let submits = 0;
+        await answer(page, ({ semanticEvent }) => {
+            if (semanticEvent !== 'platform.form.submit') return patches();
+
+            return ++submits === 1
+                ? patches(taken(one), { op: 'setValue', target: summary, value: 'Kept' })
+                : { ...patches({ op: 'setText', target: { ...two, name: 'form-status' }, value: 'Kept' }, taken(two)), after };
+        }, 'on the page\'s stream');
+        await second.locator('input[name="newsletter_email"]').fill('ada@example.test');
+        await watched(second);
+        await second.evaluate((next, { of, drawn }) => {
+            const { SemitexaUi } = window as unknown as { SemitexaUi: { morph(from: Element, to: Element): void } };
+            const first = document.querySelector(`[data-ui-component-instance-id="${of}"]`)!;
+            first.addEventListener('ui-form:accepted', () => {
+                const asItIs = next.cloneNode(true) as Element;
+                next.querySelector<HTMLButtonElement>('button[type="submit"]')!.click();
+                if (drawn) SemitexaUi.morph(next, asItIs);
+            });
+        }, { of: one.instance, drawn });
+        await save.click();
+        await expect.poll(() => but(page, /later|dirty/)).toEqual(['answered: free', 'dispatch: held', 'setValue: held']);
+        answerNow();
+        await expect.poll(async () => (await but(page, /later|dirty/)).slice(3)).toEqual(['answered: held', 'setText: held', 'dispatch: free']);
+    });
 });

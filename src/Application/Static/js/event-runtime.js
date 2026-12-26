@@ -635,8 +635,7 @@ import { withCsrf, mount, envelope, hug } from 'platform-ui/core';
     //
     // While an action is in flight its component root carries aria-busy and
     // the part that fired it carries data-loading (style both in CSS). A
-    // submitting form also turns its inputs readonly and its buttons
-    // disabled, and a second submit is dropped. Anything else is declared in
+    // submitting form is held as well (below). Anything else is declared in
     // markup with the `ui-loading` grammar (after Symfony UX):
     //
     //   ui-loading="show"                          hidden until loading
@@ -648,7 +647,7 @@ import { withCsrf, mount, envelope, hug } from 'platform-ui/core';
     //
     // Effects: show, hide, addClass(c …), removeClass(c …), addAttribute(a),
     // removeAttribute(a). Each is undone when the action's answer arrives.
-    var IN_FLIGHT = {};          // instanceId -> { count, submits }
+    var IN_FLIGHT = {};          // instanceId -> { count }
     var LOADING_EFFECTS = { show: 1, hide: 1, addClass: 1, removeClass: 1, addAttribute: 1, removeAttribute: 1 };
     var LOADING_ATTR_RE = /^(?!on)[a-z][a-z0-9-]*$/;
     var DEFAULT_LOADING_DELAY = 200;
@@ -660,8 +659,7 @@ import { withCsrf, mount, envelope, hug } from 'platform-ui/core';
     }
 
     function isSubmitInFlight(instanceId) {
-        var state = IN_FLIGHT[instanceId];
-        if (state && state.submits > 0) return true;
+        if (isHeld(instanceId)) return true;
         return SUBMIT_WAITERS.some(function (w) { return w.captured.instanceId === instanceId; });
     }
 
@@ -749,15 +747,72 @@ import { withCsrf, mount, envelope, hug } from 'platform-ui/core';
         return null;
     }
 
+    // A form takes no text, no press of a button and no second submit while one
+    // is on its way, and after its answer until the patches that one announced
+    // have come by the page's stream: one of them may empty the fields, and the
+    // last one brings the form's next one-time token.
+    var HELD = [];                // [{ instanceId, undo: of each lock, others: controls that are not locked }]
+    var REST_OF_ANSWER_MS = 1500; // no longer than that: the stream may have broken
+
+    function isHeld(instanceId) {
+        return HELD.some(function (hold) { return hold.instanceId === instanceId; });
+    }
+
+    function holdForm(instanceId) {
+        var hold = { instanceId: instanceId, undo: [], others: new WeakSet() };
+        HELD.push(hold);
+        // In the middle of an update its end does it: what is drawn until then would take the locks off.
+        if (updating === 0) lockFields(hold, null);
+        return hold;
+    }
+
+    function freeForm(hold) {
+        if (HELD.indexOf(hold) === -1) return;
+        HELD.splice(HELD.indexOf(hold), 1);
+        unlockFields(hold);
+        markBusy(hold.instanceId);
+    }
+
+    /** All but what is disabled anyway, and a list or a button the server has just put the focus on: a disabled one would lose it. */
+    function lockFields(hold, focused) {
+        markBusy(hold.instanceId);
+        eachControl(hold.instanceId, function (ctl, lock) {
+            if (ctl[lock] || (ctl === focused && lock === 'disabled')) hold.others.add(ctl);
+            if (hold.others.has(ctl)) return;
+            ctl[lock] = true;
+            hold.undo.push(function () { ctl[lock] = false; });
+        });
+    }
+
+    /** What is disabled without a hold is spared by it for as long as it is that: the server may enable it with the next patch. */
+    function unlockFields(hold) {
+        hold.undo.splice(0).forEach(function (undo) { undo(); });
+        eachControl(hold.instanceId, function (ctl, lock) { if (ctl[lock]) hold.others.delete(ctl); });
+    }
+
+    function eachControl(instanceId, visit) {
+        var rootEl = instanceRoot(instanceId);
+        if (!rootEl) return;
+        Array.prototype.forEach.call(rootEl.querySelectorAll('input, textarea, select, button'), function (ctl) {
+            visit(ctl, ctl.tagName === 'BUTTON' || ctl.type === 'submit' || ctl.tagName === 'SELECT' ? 'disabled' : 'readOnly');
+        });
+    }
+
+    function markBusy(instanceId) {
+        var rootEl = instanceRoot(instanceId);
+        if (!rootEl) return;
+        if (IN_FLIGHT[instanceId] || isHeld(instanceId)) rootEl.setAttribute('aria-busy', 'true');
+        else rootEl.removeAttribute('aria-busy');
+    }
+
     function beginLoading(captured) {
-        var token = { instanceId: captured.instanceId, undo: [], timers: [], submit: captured.event === 'submit' };
+        var token = { instanceId: captured.instanceId, undo: [], timers: [] };
         var rootEl = instanceRoot(captured.instanceId);
-        var state = IN_FLIGHT[captured.instanceId] || (IN_FLIGHT[captured.instanceId] = { count: 0, submits: 0 });
+        var state = IN_FLIGHT[captured.instanceId] || (IN_FLIGHT[captured.instanceId] = { count: 0 });
         state.count++;
-        if (token.submit) state.submits++;
         if (!rootEl) return token;
 
-        rootEl.setAttribute('aria-busy', 'true');
+        markBusy(captured.instanceId);
         var triggers = [captured.element];
         // A form submit's own button shows it too (the event's submitter).
         if (captured.originalEvent && captured.originalEvent.submitter) triggers.push(captured.originalEvent.submitter);
@@ -767,21 +822,7 @@ import { withCsrf, mount, envelope, hug } from 'platform-ui/core';
             token.undo.push(function () { trigger.removeAttribute('data-loading'); });
         });
 
-        if (token.submit) {
-            var controls = rootEl.querySelectorAll('input, textarea, select, button');
-            for (var c = 0; c < controls.length; c++) {
-                (function (ctl) {
-                    if (ctl.tagName === 'BUTTON' || ctl.type === 'submit' || ctl.tagName === 'SELECT') {
-                        if (ctl.disabled) return;
-                        ctl.disabled = true;
-                        token.undo.push(function () { ctl.disabled = false; });
-                    } else if (!ctl.readOnly) {
-                        ctl.readOnly = true;
-                        token.undo.push(function () { ctl.readOnly = false; });
-                    }
-                })(controls[c]);
-            }
-        }
+        if (captured.event === 'submit') token.hold = holdForm(captured.instanceId);
 
         var declared = rootEl.matches('[ui-loading]') ? [rootEl] : [];
         var inside = rootEl.querySelectorAll('[ui-loading]');
@@ -809,16 +850,10 @@ import { withCsrf, mount, envelope, hug } from 'platform-ui/core';
         for (var u = token.undo.length - 1; u >= 0; u--) {
             try { token.undo[u](); } catch (e) { /* a morphed-away element */ }
         }
+        freeForm(token.hold);
         var state = IN_FLIGHT[token.instanceId];
-        if (state) {
-            state.count--;
-            if (token.submit) state.submits--;
-            if (state.count <= 0) {
-                delete IN_FLIGHT[token.instanceId];
-                var rootEl = instanceRoot(token.instanceId);
-                if (rootEl) rootEl.removeAttribute('aria-busy');
-            }
-        }
+        if (state && --state.count <= 0) delete IN_FLIGHT[token.instanceId];
+        markBusy(token.instanceId);
         if (SUBMIT_WAITERS.length > 0) releaseSubmitWaiters();
     }
 
@@ -1019,6 +1054,10 @@ import { withCsrf, mount, envelope, hug } from 'platform-ui/core';
                     }
                     // A refusal announces none; an error of the server, or of a gateway before it, says nothing of them.
                     answered(question, parsed && resp.status < 500 ? parsed.streamedPatchCount || 0 : Infinity);
+                    if (loading.hold && streamHasMore(question, parsed)) {
+                        question.hold = holdForm(question.by);
+                        setTimeout(function () { freeForm(question.hold); }, REST_OF_ANSWER_MS);
+                    }
                     if (resp.ok) {
                         emitTransportEvent('semitexa:ui-event:dispatched', {
                             captured: captured,
@@ -1167,6 +1206,11 @@ import { withCsrf, mount, envelope, hug } from 'platform-ui/core';
             asked.done = asked.whole || !more;
             return more;
         });
+    }
+
+    /** Whether patches this answer announced have yet to come. One that brings its patches itself waits for no copy. */
+    function streamHasMore(asked, response) {
+        return !asked.done && asked.of !== Infinity && !(isArray(response.patches) && response.patches.length > 0);
     }
 
     function overtakenByReset(asked) {
@@ -1369,14 +1413,23 @@ import { withCsrf, mount, envelope, hug } from 'platform-ui/core';
      * is the question it answers, if any; `keptValues`: drawn again from the
      * props of its first draw, with what the visitor typed left in it; `patch`
      * is what was asked for, if it was one.
+     *
+     * A form that is held is let go for it: what the server draws disabled is
+     * disabled, and who compares reads every field.
      */
+    var updating = 0; // one may be done inside of another
+
     function updatePage(captured, keptValues, update, patch) {
         var detail = { captured: captured, keptValues: keptValues, patch: patch };
+        var had = document.activeElement;
+        if (updating++ === 0) HELD.forEach(unlockFields);
         emitTransportEvent('semitexa:ui-update:before', detail);
         try {
             update();
         } finally {
             emitTransportEvent('semitexa:ui-update:after', detail);
+            var focused = document.activeElement === had ? null : document.activeElement;
+            if (--updating === 0) HELD.forEach(function (hold) { lockFields(hold, focused); });
         }
     }
 
@@ -2673,6 +2726,7 @@ import { withCsrf, mount, envelope, hug } from 'platform-ui/core';
             : { source: 'sse-canonical' };
         pseudoCaptured.asked = question;
         applyOnePatchForSse(patch, pseudoCaptured, 0);
+        if (question.done) freeForm(question.hold);
     }
 
     /**
