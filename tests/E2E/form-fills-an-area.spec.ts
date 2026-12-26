@@ -1856,6 +1856,31 @@ test.describe('platform.form is held until all of its answer is here', () => {
         await expect(form).not.toHaveAttribute('data-ui-form-dirty');
     });
 
+    test('what an answer disables and enables again is held as the rest are', async ({ page }) => {
+        const { form, field, input } = parts(await open(page, 'area'));
+        const target = { instance: await instance(form) };
+        const summary = await instance(field('summary'));
+        const [on, off] = await form.evaluate((el) => {
+            const copy = el.cloneNode(true) as Element;
+            const enabled = copy.outerHTML;
+            copy.querySelector('select[name="category"]')!.setAttribute('disabled', '');
+            copy.querySelector('textarea[name="summary"]')!.setAttribute('readonly', '');
+
+            return [enabled, copy.outerHTML];
+        });
+        await answer(page, () => patches(
+            { op: 'morph', target, value: off },
+            { op: 'setValue', target: { instance: summary, part: 'input' }, value: 'Kept' },
+            { op: 'morph', target, value: on },
+            { op: 'dispatch', target, value: 'ui-form:accepted' },
+        ), 'on the page\'s stream');
+        await watched(form, { category: PRESSED.category, channels: PRESSED.channels, summary: PRESSED.summary });
+        await form.locator('button[type="submit"]').click();
+        await expect.poll(() => but(page, /later|dirty/)).toEqual(['answered: held', 'morph: held', 'setValue: held', 'morph: held', 'dispatch: free, category, channels, summary']);
+        await expect(input('category')).toBeEnabled();
+        await expect(input('summary')).toBeEditable();
+    });
+
     test('a patch that comes before the answer leaves it held, and what is of use meanwhile of use', async ({ page }) => {
         const { form, field, input } = parts(await open(page, 'area'));
         const summary = { instance: await instance(field('summary')), part: 'input' };
@@ -1909,7 +1934,7 @@ test.describe('platform.form is held until all of its answer is here', () => {
         expect(await answered).toBe('free, not busy');
     });
 
-    test('a form sent as soon as another one is accepted is held for all of its own answer', async ({ page }) => {
+    for (const [when, drawn] of [['', false], [', also when it is drawn right after that', true]] as [string, boolean][]) test(`a form sent as soon as another one is accepted is held for all of its own answer${when}`, async ({ page }) => {
         const area = await open(page, 'section beside');
         const { form, field, save } = parts(area);
         const second = area.locator('#section [data-ui-component="platform.form"]').filter({ has: page.locator('input[name="newsletter_email"]') });
@@ -1928,10 +1953,15 @@ test.describe('platform.form is held until all of its answer is here', () => {
         }, 'on the page\'s stream');
         await second.locator('input[name="newsletter_email"]').fill('ada@example.test');
         await watched(second);
-        await second.evaluate((next, of) => {
+        await second.evaluate((next, { of, drawn }) => {
+            const { SemitexaUi } = window as unknown as { SemitexaUi: { morph(from: Element, to: Element): void } };
             const first = document.querySelector(`[data-ui-component-instance-id="${of}"]`)!;
-            first.addEventListener('ui-form:accepted', () => next.querySelector<HTMLButtonElement>('button[type="submit"]')!.click());
-        }, one.instance);
+            first.addEventListener('ui-form:accepted', () => {
+                const asItIs = next.cloneNode(true) as Element;
+                next.querySelector<HTMLButtonElement>('button[type="submit"]')!.click();
+                if (drawn) SemitexaUi.morph(next, asItIs);
+            });
+        }, { of: one.instance, drawn });
         await save.click();
         await expect.poll(() => but(page, /later|dirty/)).toEqual(['answered: free', 'dispatch: held', 'setValue: held']);
         answerNow();

@@ -761,7 +761,8 @@ import { withCsrf, mount, envelope, hug } from 'platform-ui/core';
     function holdForm(instanceId) {
         var hold = { instanceId: instanceId, undo: [], others: new WeakSet() };
         HELD.push(hold);
-        lockFields(hold, null);
+        // In the middle of an update its end does it: what is drawn until then would take the locks off.
+        if (updating === 0) lockFields(hold, null);
         return hold;
     }
 
@@ -774,23 +775,27 @@ import { withCsrf, mount, envelope, hug } from 'platform-ui/core';
 
     /** All but what is disabled anyway, and a list or a button the server has just put the focus on: a disabled one would lose it. */
     function lockFields(hold, focused) {
-        var rootEl = instanceRoot(hold.instanceId);
-        if (!rootEl || hold.undo.length > 0) return;
         markBusy(hold.instanceId);
-        var controls = rootEl.querySelectorAll('input, textarea, select, button');
-        for (var c = 0; c < controls.length; c++) {
-            (function (ctl) {
-                var lock = ctl.tagName === 'BUTTON' || ctl.type === 'submit' || ctl.tagName === 'SELECT' ? 'disabled' : 'readOnly';
-                if (ctl[lock] || (ctl === focused && lock === 'disabled')) hold.others.add(ctl);
-                if (hold.others.has(ctl)) return;
-                ctl[lock] = true;
-                hold.undo.push(function () { ctl[lock] = false; });
-            })(controls[c]);
-        }
+        eachControl(hold.instanceId, function (ctl, lock) {
+            if (ctl[lock] || (ctl === focused && lock === 'disabled')) hold.others.add(ctl);
+            if (hold.others.has(ctl)) return;
+            ctl[lock] = true;
+            hold.undo.push(function () { ctl[lock] = false; });
+        });
     }
 
+    /** What is disabled without a hold is spared by it for as long as it is that: the server may enable it with the next patch. */
     function unlockFields(hold) {
         hold.undo.splice(0).forEach(function (undo) { undo(); });
+        eachControl(hold.instanceId, function (ctl, lock) { if (ctl[lock]) hold.others.delete(ctl); });
+    }
+
+    function eachControl(instanceId, visit) {
+        var rootEl = instanceRoot(instanceId);
+        if (!rootEl) return;
+        Array.prototype.forEach.call(rootEl.querySelectorAll('input, textarea, select, button'), function (ctl) {
+            visit(ctl, ctl.tagName === 'BUTTON' || ctl.type === 'submit' || ctl.tagName === 'SELECT' ? 'disabled' : 'readOnly');
+        });
     }
 
     function markBusy(instanceId) {
