@@ -5,7 +5,7 @@ Changes to `semitexa/platform-ui` that a consuming application can notice. Secti
 next release tag. This file is machine-read by `update:changelog` and the OS
 "What's new" surface — keep entries short and operator-facing.
 
-## Unreleased
+## 2026.12.26.0253 — 2026-12-26
 
 ### Fixed
 - A form no longer takes typed text for saved when the page's stream lags behind: the acceptance of
