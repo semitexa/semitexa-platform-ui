@@ -400,6 +400,8 @@ final class PlatformUiResponseDispatcher implements UiResponseDispatcherInterfac
             $publishedAll = true;
             $correlation = $correlationId !== '' ? $correlationId : null;
             foreach ($result->patches as $patch) {
+                // Counted before: a publisher that fails may have passed it on all the same.
+                $streamedPatchCount++;
                 try {
                     $publisher->publish(
                         $subscriberChannelId,
@@ -409,7 +411,6 @@ final class PlatformUiResponseDispatcher implements UiResponseDispatcherInterfac
                             correlationId:       $correlation,
                         ),
                     );
-                    $streamedPatchCount++;
                 } catch (Throwable $publishFailure) {
                     // A publisher failure must NOT escape the dispatcher
                     // (the framework endpoint would map it to a generic
@@ -427,14 +428,13 @@ final class PlatformUiResponseDispatcher implements UiResponseDispatcherInterfac
                     break;
                 }
             }
+            // Partial publish — the answer brings all of them itself, and says
+            // how many the stream may bring as well. The page leaves out those
+            // it has had, the first ones, and takes no later one for more than
+            // a copy (js/event-runtime.js): an `append` is no two rows, and a
+            // `reset` does not come over what was typed since.
             if ($publishedAll) {
                 $inlinePatches = [];
-            } else {
-                // Partial publish — fall back to inline only. The few
-                // patches that already reached the stream get re-applied
-                // from the inline batch (idempotent for the safe
-                // `setText` / `setValue` / `setAttribute` op set).
-                $streamedPatchCount = 0;
             }
         }
 

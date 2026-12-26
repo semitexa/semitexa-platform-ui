@@ -5,6 +5,16 @@ Changes to `semitexa/platform-ui` that a consuming application can notice. Secti
 next release tag. This file is machine-read by `update:changelog` and the OS
 "What's new" surface — keep entries short and operator-facing.
 
+## Unreleased
+
+### Fixed
+- A form no longer takes typed text for saved when the page's stream lags behind: the acceptance of
+  one submit, come after the next was sent and refused, counted as that of the next, and a window
+  with the form closed without its question.
+- Where the server's stream failed in the middle of an answer, the page did some of it twice: a row
+  was added two times, and a form emptied for the next entry was emptied again under what had been
+  typed by then. It now does each part once, however it comes.
+
 ## 2026.12.25.2139 — 2026-12-25
 
 ### Added

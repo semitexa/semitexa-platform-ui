@@ -1017,7 +1017,8 @@ import { withCsrf, mount, envelope, hug } from 'platform-ui/core';
                     try { parsed = text ? JSON.parse(text) : null; } catch (parseErr) {
                         parsed = null;
                     }
-                    answered(question, resp.ok && parsed ? parsed.streamedPatchCount || 0 : Infinity);
+                    // A refusal announces none; an error of the server, or of a gateway before it, says nothing of them.
+                    answered(question, parsed && resp.status < 500 ? parsed.streamedPatchCount || 0 : Infinity);
                     if (resp.ok) {
                         emitTransportEvent('semitexa:ui-event:dispatched', {
                             captured: captured,
@@ -1105,7 +1106,8 @@ import { withCsrf, mount, envelope, hug } from 'platform-ui/core';
     //
     // A field's event, or the form's own, takes along what is typed in the
     // form (collectFormValuesSnapshot). So what the server draws in answer can
-    // be just that, and not what it has: `captured.askedIn` is the form's root.
+    // be just that, and not what it has: `captured.asked` is the question, `in`
+    // the form's root.
     //
     // A person who leaves a field by pressing Reset asks what is wrong with
     // its value and takes the value back at once: the verdict on it is no
@@ -1115,8 +1117,12 @@ import { withCsrf, mount, envelope, hug } from 'platform-ui/core';
     // question is remembered until HUG has answered it and as many patches as
     // that answer announced have come by the stream, before it or after. One
     // whose patches never come (the stream broke) stays with the page.
+    //
+    // Where passing them on to the stream failed halfway, the answer brings
+    // all of them itself, and the question is done as a whole then: those that
+    // had come are not applied again, and one that comes later is a copy.
     var RESETS = new WeakMap(); // form -> how many times it was reset
-    var ASKED = [];             // [{ id: correlationId, askedIn, askedBy: instance, form: a field's, resets, came: patches, of: how many }], oldest first
+    var ASKED = [];             // [{ id: correlationId, in: the root of its form, by: instance, form: a field's, resets, came: patches, of: how many, whole, done }], oldest first
 
     document.addEventListener('reset', function (ev) {
         RESETS.set(ev.target, resetsOf(ev.target) + 1);
@@ -1126,19 +1132,19 @@ import { withCsrf, mount, envelope, hug } from 'platform-ui/core';
         return (form && RESETS.get(form)) || 0;
     }
 
-    /** One that was not asked in a form. */
+    /** One this page has not asked. */
     function askedElsewhere() {
-        return { askedIn: null, askedBy: null, form: null, came: 0, of: null };
+        return { in: null, by: null, form: null, came: 0, of: null };
     }
 
     function rememberAsked(captured, correlationId) {
         var root = instanceRoot(captured.instanceId);
-        captured.askedIn = root && root.closest('[data-ui-form-aggregate="1"][data-ui-component-instance-id]');
-        if (!captured.askedIn) return askedElsewhere();
-        captured.askedBy = captured.instanceId;
-        var form = captured.component === 'platform.field' && captured.element ? captured.element.closest('form') : null;
-        ASKED.push({ id: correlationId, askedIn: captured.askedIn, askedBy: captured.askedBy, form: form, resets: captured.resets, came: 0, of: null });
-        return ASKED[ASKED.length - 1];
+        var within = root && root.closest('[data-ui-form-aggregate="1"][data-ui-component-instance-id]');
+        var form = within && captured.component === 'platform.field' && captured.element ? captured.element.closest('form') : null;
+        captured.asked = { id: correlationId, in: within, by: captured.instanceId, form: form, resets: captured.resets, came: 0, of: null, whole: false, done: false };
+        ASKED.push(captured.asked);
+
+        return captured.asked;
     }
 
     /** HUG has answered it, or never will: the page's stream brings `streamed` patches, Infinity when nobody can say. */
@@ -1156,7 +1162,11 @@ import { withCsrf, mount, envelope, hug } from 'platform-ui/core';
     }
 
     function forgetTheDone() {
-        ASKED = ASKED.filter(function (asked) { return asked.of === null || asked.came < asked.of; });
+        ASKED = ASKED.filter(function (asked) {
+            var more = asked.of === null || asked.came < asked.of;
+            asked.done = asked.whole || !more;
+            return more;
+        });
     }
 
     function overtakenByReset(asked) {
@@ -1344,7 +1354,10 @@ import { withCsrf, mount, envelope, hug } from 'platform-ui/core';
         var patches = response.patches;
         if (!isArray(patches) || patches.length === 0) return;
 
-        for (var i = 0; i < patches.length; i++) {
+        // The first of them may have come by the stream already, and one that comes by it from now on is a copy.
+        var asked = captured.asked || askedElsewhere();
+        asked.whole = true;
+        for (var i = asked.came; i < patches.length; i++) {
             applyOnePatch(patches[i], captured, i);
         }
     }
@@ -1354,10 +1367,11 @@ import { withCsrf, mount, envelope, hug } from 'platform-ui/core';
      * reach a field, a patch or a component drawn again, so that whoever keeps
      * a state of its own about it can compare (js/form-runtime.js). `captured`
      * is the question it answers, if any; `keptValues`: drawn again from the
-     * props of its first draw, with what the visitor typed left in it.
+     * props of its first draw, with what the visitor typed left in it; `patch`
+     * is what was asked for, if it was one.
      */
-    function updatePage(captured, keptValues, update) {
-        var detail = { captured: captured, keptValues: keptValues };
+    function updatePage(captured, keptValues, update, patch) {
+        var detail = { captured: captured, keptValues: keptValues, patch: patch };
         emitTransportEvent('semitexa:ui-update:before', detail);
         try {
             update();
@@ -1384,7 +1398,7 @@ import { withCsrf, mount, envelope, hug } from 'platform-ui/core';
         // A verdict on a field is no change of what is in it, and an answer has a few of them for each.
         if (op === 'setText' || op === 'setAttribute') return applyPatch(patch, captured, index);
         var redrawn = op === 'morph' && patch.target ? patch.target.instance : null;
-        updatePage(captured, KEEP_VALUES[redrawn] === true, function () { applyPatch(patch, captured, index); });
+        updatePage(captured, KEEP_VALUES[redrawn] === true, function () { applyPatch(patch, captured, index); }, patch);
     }
 
     function applyPatch(patch, captured, index) {
@@ -2653,12 +2667,11 @@ import { withCsrf, mount, envelope, hug } from 'platform-ui/core';
             return;
         }
         var question = questionOf(parsed.correlationId);
-        if (overtakenByReset(question)) return;
+        if (question.whole || overtakenByReset(question)) return;
         var pseudoCaptured = componentInstanceId !== null
             ? { instanceId: componentInstanceId, source: 'sse-canonical' }
             : { source: 'sse-canonical' };
-        pseudoCaptured.askedIn = question.askedIn;
-        pseudoCaptured.askedBy = question.askedBy;
+        pseudoCaptured.asked = question;
         applyOnePatchForSse(patch, pseudoCaptured, 0);
     }
 
