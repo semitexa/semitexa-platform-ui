@@ -5,7 +5,7 @@ Changes to `semitexa/platform-ui` that a consuming application can notice. Secti
 next release tag. This file is machine-read by `update:changelog` and the OS
 "What's new" surface — keep entries short and operator-facing.
 
-## Unreleased
+## 2026.12.27.0436 — 2026-12-27
 
 ### Fixed
 - A live page is live again after the application restarts. The browser asks for a broken stream
