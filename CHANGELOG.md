@@ -18,6 +18,8 @@ next release tag. This file is machine-read by `update:changelog` and the OS
   and neither did anything else on the page until it was loaded again. The page asks for it four
   times in about 40 seconds, first after about half a second, and says when the answer did not come.
 - A short stream that is refused no longer takes the live rows of a table on the same page with it.
+- A table without a search field no longer takes a search from its address (`<name>-q`). It asked
+  for the rows with it, showed too few, and nothing on the page could take it back, "Clear" included.
 - A tab that comes to the front opens a refused stream at once, not at the end of its wait.
 
 ## 2026.12.26.2232 — 2026-12-26
