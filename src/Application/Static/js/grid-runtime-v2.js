@@ -719,7 +719,8 @@ import { withCsrf, openFeedChannel, mount, wordsOf as wordsIn } from 'platform-u
             var params = new URLSearchParams(window.location.search);
             var read = function (name) { return params.get(urlNs + '-' + name); };
             var q = read('q');
-            if (q !== null && q.length <= 100) state.q = q.trim();
+            // Without a search field nobody could see it or take it back.
+            if (search !== null && q !== null && q.length <= 100) state.q = q.trim();
             var sort = read('sort');
             if (sort !== null && sortFields.indexOf(sort.replace(/^-/, '')) >= 0) state.sort = sort;
             var filter = read('filter');
