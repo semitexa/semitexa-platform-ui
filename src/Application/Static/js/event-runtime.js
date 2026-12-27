@@ -2401,14 +2401,7 @@ import { withCsrf, mount, envelope, hug } from 'platform-ui/core';
         // helper may run twice during HMR / partial re-renders).
         for (var existing = 0; existing < ATTACHED_SSE_CONNECTIONS.length; existing++) {
             if (ATTACHED_SSE_CONNECTIONS[existing].url === url) {
-                var existingEntry = ATTACHED_SSE_CONNECTIONS[existing];
-                return function detachExisting() {
-                    try { existingEntry.source.close(); } catch (e) { /* ignore */ }
-                    var idx = ATTACHED_SSE_CONNECTIONS.indexOf(existingEntry);
-                    if (idx >= 0) {
-                        ATTACHED_SSE_CONNECTIONS.splice(idx, 1);
-                    }
-                };
+                return detacherOf(ATTACHED_SSE_CONNECTIONS[existing]);
             }
         }
 
@@ -2450,8 +2443,7 @@ import { withCsrf, mount, envelope, hug } from 'platform-ui/core';
             // the feeds paused on it go live.
             var connectedSession = kissSessionOf(url);
             if (connectedSession !== null && KISS_RETRY[connectedSession] && url.indexOf('mode=' + SSE_TRANSPORT_MODE_LIVE) !== -1) {
-                clearTimeout(KISS_RETRY[connectedSession].timer);
-                delete KISS_RETRY[connectedSession];
+                endKissWait(connectedSession);
                 rehomeSubscriptions();
             }
         });
@@ -2614,6 +2606,7 @@ import { withCsrf, mount, envelope, hug } from 'platform-ui/core';
                 closeForGood(parsed);
                 // Nothing reaches a feed on this stream any more; pull still can.
                 if (url.indexOf(KISS_PATH) !== -1) {
+                    endKissWait(kissSessionOf(url));
                     failAllSubscriptions();
                 }
                 if (SSE_WAS_LIVE[url]) {
@@ -2668,11 +2661,23 @@ import { withCsrf, mount, envelope, hug } from 'platform-ui/core';
 
         var entry = { url: url, source: source };
         ATTACHED_SSE_CONNECTIONS.push(entry);
+        return detacherOf(entry);
+    }
+
+    /**
+     * What whoever attached a stream takes it off the page with. The wait of a
+     * live one that was refused ends too, unless the page itself needs it.
+     */
+    function detacherOf(entry) {
         return function detach() {
-            try { source.close(); } catch (e) { /* ignore */ }
+            try { entry.source.close(); } catch (e) { /* ignore */ }
             var idx = ATTACHED_SSE_CONNECTIONS.indexOf(entry);
             if (idx >= 0) {
                 ATTACHED_SSE_CONNECTIONS.splice(idx, 1);
+            }
+            var sessionId = kissSessionOf(entry.url);
+            if (entry.url.indexOf('mode=' + SSE_TRANSPORT_MODE_LIVE) !== -1 && !pageNeedsLive(sessionId)) {
+                endKissWait(sessionId);
             }
         };
     }
@@ -3198,9 +3203,11 @@ import { withCsrf, mount, envelope, hug } from 'platform-ui/core';
      * A live KISS stream of this session was refused: its feeds pause (each
      * pulls once) and the plain live stream is opened again after a wait. A
      * refusal while a wait is already running (a feed subscribed in the
-     * meantime opened it at once) only pauses. A wait that ends while another
-     * live stream of the session is still opening leaves it to that one. After
-     * the last wait every feed stops for good and the page hears it.
+     * meantime, or a tab that came to the front, opened it at once) only
+     * pauses: the waits come to their end whatever else asks. A wait that ends
+     * while another live stream of the session is still opening leaves it to
+     * that one. After the last wait every feed stops for good and the page
+     * hears it.
      */
     function refusedKissStream(sessionId, refusedUrl) {
         var url = buildKissUrl(sessionId, SSE_TRANSPORT_MODE_LIVE);
@@ -3230,18 +3237,29 @@ import { withCsrf, mount, envelope, hug } from 'platform-ui/core';
             console.warn('[semitexa-ui] the live stream was refused; the page pulls its feeds and opens the stream again in ' + Math.round(delay / 1000) + ' s.');
         }
         retry.timer = setTimeout(function () {
+            retry.timer = null;
             retry.attempts++;
             openKissAgain(sessionId);
         }, delay);
     }
 
-    /** The wait of a refused live stream is over. */
+    /** Ask for a refused live stream again, unless another one of its session is opening. */
     function openKissAgain(sessionId) {
-        clearTimeout(KISS_RETRY[sessionId].timer);
-        KISS_RETRY[sessionId].timer = null;
         if (!hasLiveSseConnection(sessionId)) {
             attachSse({ url: buildKissUrl(sessionId, SSE_TRANSPORT_MODE_LIVE) });
         }
+    }
+
+    /** No refused live stream of this session waits to be opened again. */
+    function endKissWait(sessionId) {
+        if (KISS_RETRY[sessionId]) clearTimeout(KISS_RETRY[sessionId].timer);
+        delete KISS_RETRY[sessionId];
+    }
+
+    /** The page is live itself, or a feed of it rides the live stream of its session. */
+    function pageNeedsLive(sessionId) {
+        return sessionId === readPageSseSessionId()
+            && (readPageTransportMode() === SSE_TRANSPORT_MODE_LIVE || Object.keys(SSE_SUBSCRIPTIONS).length > 0);
     }
 
     /** A wait up to a fifth shorter or longer. */
@@ -3628,15 +3646,14 @@ import { withCsrf, mount, envelope, hug } from 'platform-ui/core';
         var delay = jittered(DRAIN_RETRY_WAITS_MS[retry.attempts]);
         emitTransportEvent('semitexa:ui-sse:unavailable', { url: url, retrying: true, attempts: retry.attempts, retryInMs: delay });
         retry.timer = setTimeout(function () {
+            retry.timer = null;
             retry.attempts++;
             openDrainAgain();
         }, delay);
     }
 
-    /** The wait of a refused drain is over: unless an answer has opened one since. */
+    /** Ask for a refused drain again, unless an answer has opened one since. */
     function openDrainAgain() {
-        clearTimeout(DRAIN_RETRY.timer);
-        DRAIN_RETRY.timer = null;
         if (!drainOnDemandOpened) {
             openDrain();
         }
@@ -3779,10 +3796,7 @@ import { withCsrf, mount, envelope, hug } from 'platform-ui/core';
             delete SSE_LAST_REPLAY_ID[url];
         }
         // A refused stream waiting to be opened again belongs to this page too.
-        if (KISS_RETRY[pageStreamSession]) {
-            clearTimeout(KISS_RETRY[pageStreamSession].timer);
-            delete KISS_RETRY[pageStreamSession];
-        }
+        endKissWait(pageStreamSession);
         endDrainWait();
     }
 
@@ -3814,6 +3828,8 @@ import { withCsrf, mount, envelope, hug } from 'platform-ui/core';
      * one-shot streams are already removed from ATTACHED_SSE_CONNECTIONS by
      * their `close` handler, so they are never revived here. A refused one
      * that waits to be opened again is opened now: somebody looks at the page.
+     * Its wait runs on beside that: ended here, it would begin anew with each
+     * return to the tab, and the page would never say that it is behind.
      */
     function reviveSseConnections() {
         if (typeof EventSource !== 'function') {

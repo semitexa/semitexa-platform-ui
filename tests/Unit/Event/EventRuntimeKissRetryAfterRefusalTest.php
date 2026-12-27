@@ -315,19 +315,68 @@ final class EventRuntimeKissRetryAfterRefusalTest extends TestCase
         self::assertContains('semitexa:ui-sse:reconnected', array_column($seen['heard'], 'type'));
     }
 
-    /** Somebody comes back to the tab: they do not sit out what is left of a wait of minutes, and it costs no attempt. */
+    /** Somebody comes back to the tab: they do not sit out what is left of a wait of minutes. */
     #[Test]
-    public function a_tab_that_comes_to_the_front_ends_the_wait(): void
+    public function a_tab_that_comes_to_the_front_asks_at_once(): void
     {
-        $seen = $this->pageSees([['subscribe' => 'grid'], ['refuse' => true], ['visible' => true], ['refuse' => true], ['elapse' => 29999]]);
-        self::assertSame([30000, 30000], array_column($this->unavailable($seen), 'retryInMs'));
-        self::assertCount(2, $seen['streams']);
-        self::assertSame([1], $seen['pendingTimeouts'], 'one wait at a time');
+        $seen = $this->pageSees([['subscribe' => 'grid'], ['refuse' => true], ['visible' => true], ['connect' => true], ['frame' => 'grid']]);
+        self::assertSame([true, false], array_column($seen['streams'], 'closed'));
+        self::assertSame([['subscribed', false], ['unavailable', true], ['resumed']], $seen['feeds']['grid']);
+        self::assertSame([], $seen['pendingTimeouts'], 'and the wait is over');
 
-        $seen = $this->pageSees([['dispatched' => true], ['refuse' => true], ['visible' => true], ['refuse' => true], ['elapse' => 499]], null, 'drain');
-        self::assertSame([500, 500], array_column($this->unavailable($seen), 'retryInMs'));
+        $seen = $this->pageSees([['dispatched' => true], ['refuse' => true], ['visible' => true], ['connect' => true], ['close' => true]], null, 'drain');
         self::assertCount(2, $seen['streams']);
-        self::assertSame([1], $seen['pendingTimeouts']);
+        self::assertSame([], $seen['pendingTimeouts']);
+    }
+
+    /** CodeRabbit, platform-ui#123: a wait begun anew with each return to the tab never came to its end. */
+    #[Test]
+    public function a_tab_left_and_opened_again_does_not_put_off_the_end_of_the_waits(): void
+    {
+        $returns = static fn (int $waits): array => array_merge(...array_fill(0, $waits, [['visible' => true], ['refuse' => true], ['elapse' => 300000], ['refuse' => true]]));
+
+        $seen = $this->pageSees([['subscribe' => 'grid'], ['refuse' => true], ...$returns(6), ['visible' => true], ['elapse' => 900000]]);
+        self::assertSame([30000, 60000, 120000, 240000, 300000, 300000, null], array_column($this->unavailable($seen), 'retryInMs'));
+        self::assertCount(13, $seen['streams'], 'the first, and two for each wait: the tab\'s and its own');
+        self::assertSame([['subscribed', false], ['unavailable', true], ['unavailable', false]], $seen['feeds']['grid']);
+
+        $seen = $this->pageSees([['dispatched' => true], ['refuse' => true], ...$returns(4), ['visible' => true], ['elapse' => 900000]], null, 'drain');
+        self::assertSame([500, 2000, 8000, 30000, null], array_column($this->unavailable($seen), 'retryInMs'));
+        self::assertCount(9, $seen['streams']);
+    }
+
+    /** CodeRabbit, platform-ui#123: told that the page had stopped for good, a person came back to its tab, and it asked again. */
+    #[Test]
+    public function a_stream_the_server_ends_for_good_is_not_asked_for_again(): void
+    {
+        $over = [['subscribed', false], ['unavailable', true], ['unavailable', false]];
+
+        $seen = $this->pageSees([
+            ['subscribe' => 'grid'], ['connect' => true], ['drop' => true], ['refuse' => true], ['elapse' => 5000], ['end' => true], ['visible' => true], ['elapse' => 900000],
+        ]);
+        self::assertSame([true, true], array_column($seen['streams'], 'closed'));
+        self::assertSame($over, $seen['feeds']['grid']);
+
+        $seen = $this->pageSees([['subscribe' => 'grid'], ['refuse' => true], ['subscribe' => 'chart'], ['end' => true], ['elapse' => 900000]]);
+        self::assertSame([true, true], array_column($seen['streams'], 'closed'), 'nor by a wait that still runs');
+        self::assertSame($over, $seen['feeds']['grid']);
+        self::assertSame([], $seen['pendingTimeouts']);
+    }
+
+    /** CodeRabbit, platform-ui#123: a stream a script had attached and taken off again came back by itself. */
+    #[Test]
+    public function a_refused_stream_is_not_asked_for_again_once_it_is_detached(): void
+    {
+        $stream = static fn (string $session, string $mode = 'live'): array => ['attach' => '/__semitexa_kiss?session_id=' . $session . '&mode=' . $mode];
+
+        self::assertSame([false, true], $this->closedAfter([$stream('sess_other'), ['connect' => true], ['refuse' => true], ['detach' => true]]), 'the stream of the page, and that of the script');
+        self::assertSame([false, true], $this->closedAfter([$stream('sess_other'), $stream('sess_other'), ['connect' => true], ['refuse' => true], ['detach' => true]]), 'attached twice, it is one stream');
+        self::assertSame([true], $this->closedAfter([$stream('sess_harness'), ['connect' => true], ['refuse' => true], ['detach' => true]], 'drain'), 'a page without a live stream has no need of it');
+
+        self::assertSame([true, true, false], $this->closedAfter([['refuse' => true], $stream('sess_harness'), ['detach' => true]]), 'a live page has');
+        self::assertSame([true, true, false], $this->closedAfter([['subscribe' => 'grid'], ['refuse' => true], $stream('sess_harness'), ['detach' => true]], 'drain'), 'and so has a feed');
+        self::assertSame([true, true, false], $this->closedAfter([$stream('sess_other'), ['connect' => true], ['refuse' => true], $stream('sess_other', 'drain'), ['detach' => true]], 'drain'), 'a drain is no live stream');
+        self::assertSame([true, false], $this->closedAfter([['refuse' => true], $stream('sess_harness', 'live&by=hand')]), 'left there, it is the one the page waited for');
     }
 
     /** The answer was only ever sent over that one stream, and every later answer of the page waited for its end. */
@@ -483,6 +532,15 @@ final class EventRuntimeKissRetryAfterRefusalTest extends TestCase
     private function unavailable(array $seen): array
     {
         return array_values(array_filter($seen['heard'], static fn (array $e): bool => $e['type'] === 'semitexa:ui-sse:unavailable'));
+    }
+
+    /**
+     * @param list<array<string, mixed>> $steps
+     * @return list<bool> of each stream, half a minute after the last step
+     */
+    private function closedAfter(array $steps, string $mode = 'live'): array
+    {
+        return array_column($this->pageSees([...$steps, ['elapse' => 30000]], null, $mode)['streams'], 'closed');
     }
 
     /**

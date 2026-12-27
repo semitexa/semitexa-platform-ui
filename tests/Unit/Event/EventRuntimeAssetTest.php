@@ -684,12 +684,11 @@ final class EventRuntimeAssetTest extends TestCase
         // Drain URL carries mode=drain through the shared builder, built at
         // open time (a drain reopens for every streamed answer), for the page
         // that is showing: these listeners outlive the page that armed them.
-        // verify:accept-test-change the session is read at each open, not closed over: a shell navigation changes it
+        // verify:accept-test-change the drain is opened in one place now, a refused one too, so its address is no function of its own
         self::assertMatchesRegularExpression(
-            '/drainUrl\s*=\s*function\s*\(\)\s*\{\s*return\s+buildKissUrl\(\s*readPageSseSessionId\(\)\s*,\s*SSE_TRANSPORT_MODE_DRAIN\s*\)/',
+            '/attachSse\(\s*\{\s*url:\s*buildKissUrl\(\s*readPageSseSessionId\(\)\s*,\s*SSE_TRANSPORT_MODE_DRAIN\s*\)\s*\}\s*\)/',
             $code,
         );
-        self::assertMatchesRegularExpression('/attachSse\(\s*\{\s*url:\s*drainUrl\(\)\s*\}\s*\)/', $code);
     }
 
     #[Test]

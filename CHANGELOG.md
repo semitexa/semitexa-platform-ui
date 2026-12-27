@@ -16,7 +16,7 @@ next release tag. This file is machine-read by `update:changelog` and the OS
 - One refused stream no longer costs a page all its later answers. A page without a live stream
   opens a short one for each answer; when that was refused, a form said nothing after it was saved,
   and neither did anything else on the page until it was loaded again. The page asks for it four
-  times within 40 seconds, the first time after half a second, and says when the answer did not come.
+  times in about 40 seconds, first after about half a second, and says when the answer did not come.
 - A short stream that is refused no longer takes the live rows of a table on the same page with it.
 - A tab that comes to the front opens a refused stream at once, not at the end of its wait.
 

@@ -7,7 +7,8 @@
 // as a 429 or a 502 does: the browser gives it up, whatever it was before), {drop: true} (its connection
 // breaks, and the browser itself will ask again), {connect: true} (the newest open stream
 // connects; {connect: '<id>'}: and its frame has that id), {visible: true} (the tab comes to the front),
-// {attach: '<url>'} (a script of the application attaches a stream of its own), {elapse: ms} (the clock moves; timeouts due fire) or {swap: true | '<session>'}
+// {attach: '<url>'} (a script of the application attaches a stream of its own), {detach: true} (and takes the last one off again),
+// {end: true} (the server says on the newest open stream that asking again cannot help), {elapse: ms} (the clock moves; timeouts due fire) or {swap: true | '<session>'}
 // (a shell navigation swapped the page in, with a session of its own when named, in the step's `locale`), {deny: '<feed>'} (the server answers
 // that feed's latest subscribe with `ui.error`, or with the step's `as`; '' names an
 // id nobody holds), {frame: '<feed>'} (its rows, or the step's `rows`, arrive), {view: '<feed>'}
@@ -103,6 +104,7 @@ new Function(
 const feeds = {};
 const handles = {};
 const rows = {};
+let detach = null;
 const newestOpen = () => [...streams].reverse().find((s) => !s.closed);
 const settle = () => new Promise((resolve) => setImmediate(resolve));
 
@@ -131,7 +133,11 @@ for (const step of scenario.steps) {
         s.readyState = 0;
         s.onerror(new FakeEvent('error'));
     } else if (step.attach) {
-        fakeWindow.SemitexaUi.sse.attach({ url: step.attach });
+        detach = fakeWindow.SemitexaUi.sse.attach({ url: step.attach });
+    } else if (step.detach) {
+        detach();
+    } else if (step.end) {
+        newestOpen().onmessage({ data: JSON.stringify({ reconnect: false }) });
     } else if (step.visible) {
         fakeDocument.dispatchEvent(new FakeEvent('visibilitychange'));
     } else if (step.connect) {

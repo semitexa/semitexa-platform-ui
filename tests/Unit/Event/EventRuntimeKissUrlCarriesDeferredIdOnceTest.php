@@ -21,7 +21,9 @@ final class EventRuntimeKissUrlCarriesDeferredIdOnceTest extends TestCase
     private const JS = __DIR__ . '/../../../src/Application/Static/js/event-runtime.js';
 
     /** What a page open runs: maybeAutoOpenSse() and the drain-on-demand listeners it may arm. */
-    private const PAGE_OPEN = ['buildKissUrl', 'hasDrainSseConnection', 'armDrainOnDemand', 'maybeAutoOpenSse'];
+    private const PAGE_OPEN = [...self::DRAIN, 'maybeAutoOpenSse'];
+
+    private const DRAIN = ['buildKissUrl', 'hasDrainSseConnection', 'openDrain', 'endDrainWait', 'armDrainOnDemand'];
 
     #[Test]
     public function only_the_first_open_carries_the_deferred_request_id(): void
@@ -68,7 +70,7 @@ final class EventRuntimeKissUrlCarriesDeferredIdOnceTest extends TestCase
             ATTACHED_SSE_CONNECTIONS.length = 0;
             fire('semitexa:ui-sse:close', { url: first });
             out({ duringFirst: duringFirst, afterClose: attached });
-            JS, ['buildKissUrl', 'hasDrainSseConnection', 'armDrainOnDemand']);
+            JS, self::DRAIN);
 
         self::assertSame([], $run['duringFirst'], 'no second drain beside the first');
         self::assertSame(['/__semitexa_kiss?session_id=sse_page&mode=drain'], $run['afterClose'], 'one drain, without the id, once the first closed');
@@ -169,7 +171,8 @@ final class EventRuntimeKissUrlCarriesDeferredIdOnceTest extends TestCase
             var ATTACHED_SSE_CONNECTIONS = [];
             var drainOnDemandArmed = false;
             var drainOnDemandOpened = false;
-            var drainStreamedWhileOpen = 0;
+            var drainOutstanding = 0;
+            var DRAIN_RETRY = null;
             var attached = [];
             var listeners = {};
             var pageMode = 'drain';
