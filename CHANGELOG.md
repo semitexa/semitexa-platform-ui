@@ -5,6 +5,21 @@ Changes to `semitexa/platform-ui` that a consuming application can notice. Secti
 next release tag. This file is machine-read by `update:changelog` and the OS
 "What's new" surface — keep entries short and operator-facing.
 
+## Unreleased
+
+### Fixed
+- A live page is live again after the application restarts. The browser asks for a broken stream
+  once more by itself, and gives it up at the first answer that is none: the 502 of a proxy during
+  the restart, or a 429 of the limit of streams per address. The page then stayed as it was until
+  its tab was left and opened again. It opens the stream again after 5 and 15 seconds, then as
+  before (30 seconds up to 5 minutes), and goes on from where it was.
+- One refused stream no longer costs a page all its later answers. A page without a live stream
+  opens a short one for each answer; when that was refused, a form said nothing after it was saved,
+  and neither did anything else on the page until it was loaded again. The page asks for it four
+  times in about 40 seconds, first after about half a second, and says when the answer did not come.
+- A short stream that is refused no longer takes the live rows of a table on the same page with it.
+- A tab that comes to the front opens a refused stream at once, not at the end of its wait.
+
 ## 2026.12.26.2232 — 2026-12-26
 
 ### Fixed
