@@ -17,6 +17,7 @@ use Semitexa\PlatformUi\Application\Service\Access\UiPermissions;
 use Semitexa\PlatformUi\Application\Service\Chart\UiChartGeometry;
 use Semitexa\PlatformUi\Application\Service\Dashboard\UiDashboards;
 use Semitexa\PlatformUi\Application\Service\Dashboard\UiDashboardWidgetInterface;
+use Semitexa\PlatformUi\Application\Service\Dashboard\UiWidgetForVisitorInterface;
 use Semitexa\PlatformUi\Application\Service\Dashboard\UiWidgetPermissionInterface;
 use Semitexa\PlatformUi\Application\Service\Dashboard\UiWidgetWatchesInterface;
 use Semitexa\PlatformUi\Application\Component\Builtin\DashboardComponent;
@@ -89,6 +90,39 @@ final class DashboardTest extends TestCase
         $this->grant([]);
         self::assertSame(['public-widget-fixture', 'guest-widget-fixture'], array_column(UiDashboards::render('admin'), 'id'));
         self::assertSame(1, PublicWidgetFixture::$computed);
+    }
+
+    /** The site turned off the app a widget's records are of, and the dashboard still counted them. */
+    #[Test]
+    public function a_widget_that_says_it_is_not_for_the_visitor_leaves_no_trace(): void
+    {
+        UiDashboards::discover([PublicWidgetFixture::class, AppWidgetFixture::class], static fn (string $c): object => new $c());
+        $seen = static fn (): array => [
+            array_column(UiDashboards::render('admin'), 'id'),
+            array_column(UiDashboards::entries('admin'), 'id'),
+            UiDashboards::widget('admin', 'app-widget-fixture')?->title,
+            UiDashboards::watches('admin'),
+            AppWidgetFixture::$computed,
+        ];
+        $both = ['public-widget-fixture', 'app-widget-fixture'];
+        $one = ['public-widget-fixture'];
+
+        $this->grant(['shop.read']);
+        AppWidgetFixture::$answers = static fn (): bool => true;
+        self::assertSame([$both, $both, 'Orders', ['orders'], 2], $seen());
+
+        AppWidgetFixture::$computed = 0;
+        AppWidgetFixture::$answers = static fn (): bool => false;
+        self::assertSame([$one, $one, null, [], 0], $seen(), 'turned off since');
+
+        AppWidgetFixture::$answers = static fn (): bool => throw new \RuntimeException('the settings cannot be read');
+        self::assertSame([$one, $one, null, [], 0], $seen(), 'not known is no');
+
+        $asked = 0;
+        AppWidgetFixture::$answers = static function () use (&$asked): bool { $asked++; return true; };
+        $this->grant([]);
+        self::assertSame([$one, $one, null, [], 0], $seen());
+        self::assertSame(0, $asked, 'the permission is asked first');
     }
 
     #[Test]
@@ -265,4 +299,16 @@ final class ScreenWidgetFixture implements UiDashboardWidgetInterface, UiWidgetP
     public static function watches(): array { return ['orders', 'products']; }
     public static function requiredPermission(): ?string { return 'shop.read'; }
     public function widget(): UiWidget { return UiWidget::list('Recent', []); }
+}
+
+#[AsDashboardWidget(dashboard: 'admin', order: 50)]
+final class AppWidgetFixture implements UiDashboardWidgetInterface, UiWidgetPermissionInterface, UiWidgetForVisitorInterface, UiWidgetWatchesInterface
+{
+    public static int $computed = 0;
+    /** @var \Closure(): bool */
+    public static \Closure $answers;
+    public static function watches(): array { return ['orders']; }
+    public static function requiredPermission(): string { return 'shop.read'; }
+    public function isForVisitor(): bool { return (self::$answers)(); }
+    public function widget(): UiWidget { self::$computed++; return UiWidget::stat('Orders', '12'); }
 }

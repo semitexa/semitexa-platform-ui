@@ -5,6 +5,11 @@ Changes to `semitexa/platform-ui` that a consuming application can notice. Secti
 next release tag. This file is machine-read by `update:changelog` and the OS
 "What's new" surface — keep entries short and operator-facing.
 
+## Unreleased
+
+### Added
+- A dashboard widget may say at each draw whether it is for this visitor (`UiWidgetForVisitorInterface`): one of an application the site turned off, for example. A widget that says no, or cannot say, is left out as one without its permission is: no card, nothing computed, nothing watched.
+
 ## 2026.12.27.0436 — 2026-12-27
 
 ### Fixed
