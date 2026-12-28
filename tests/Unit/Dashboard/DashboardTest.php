@@ -35,16 +35,25 @@ use Semitexa\PlatformUi\Domain\Model\Dashboard\UiWidget;
  */
 final class DashboardTest extends TestCase
 {
+    /** @var array<class-string, array<string, mixed>> the worker's own, set aside */
+    private array $registered = [];
+
     protected function setUp(): void
     {
+        foreach ([UiDashboards::class, UiPermissions::class] as $registry) {
+            $this->registered[$registry] = (new \ReflectionClass($registry))->getStaticProperties();
+        }
         UiDashboards::discover([SecretWidgetFixture::class, PublicWidgetFixture::class, BrokenWidgetFixture::class, ScreenWidgetFixture::class], static fn (string $c): object => new $c());
         PublicWidgetFixture::$computed = SecretWidgetFixture::$computed = 0;
     }
 
     protected function tearDown(): void
     {
-        UiDashboards::reset();
-        UiPermissions::reset();
+        foreach ($this->registered as $registry => $state) {
+            foreach ($state as $name => $value) {
+                (new \ReflectionProperty($registry, $name))->setValue(null, $value);
+            }
+        }
     }
 
     #[Test]
@@ -123,6 +132,12 @@ final class DashboardTest extends TestCase
         $this->grant([]);
         self::assertSame([$one, $one, null, [], 0], $seen());
         self::assertSame(0, $asked, 'the permission is asked first');
+
+        $this->grant(['shop.read']);
+        self::assertSame('Visits', UiDashboards::widget('admin', 'public-widget-fixture')?->title);
+        self::assertSame(0, $asked, 'nor is it asked for a card of another widget');
+        UiDashboards::widget('admin', 'app-widget-fixture');
+        self::assertSame(1, $asked);
     }
 
     #[Test]

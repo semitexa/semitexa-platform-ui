@@ -106,8 +106,9 @@ final class UiDashboards
      */
     public static function widget(string $dashboard, string $id): ?UiWidget
     {
-        foreach (self::visible($dashboard) as $entry) {
-            if (self::idOf($entry['class']) === $id) {
+        foreach (self::$widgets[$dashboard] ?? [] as $entry) {
+            // Only this one is asked: a page draws its widgets one by one.
+            if (self::idOf($entry['class']) === $id && self::isVisible($dashboard, $entry)) {
                 return self::compute($dashboard, $entry['class']);
             }
         }
@@ -192,25 +193,24 @@ final class UiDashboards
     /** @return list<array{class: class-string, attribute: AsDashboardWidget}> */
     private static function visible(string $dashboard): array
     {
-        $visible = [];
-        foreach (self::$widgets[$dashboard] ?? [] as $entry) {
-            // No permission means "signed in", as everywhere else
-            // (UiPermissions::permits): only a widget that says it is public
-            // is drawn for a guest.
-            $attribute = $entry['attribute'];
-            if (!$attribute->public && !UiPermissions::permits($attribute->permission)) {
-                continue;
-            }
-            if (is_subclass_of($entry['class'], UiWidgetPermissionInterface::class)
-                && !UiPermissions::permits($entry['class']::requiredPermission())) {
-                continue;
-            }
-            if (!self::isForVisitor($dashboard, $entry['class'])) {
-                continue;
-            }
-            $visible[] = $entry;
+        return array_values(array_filter(self::$widgets[$dashboard] ?? [], static fn (array $entry): bool => self::isVisible($dashboard, $entry)));
+    }
+
+    /** @param array{class: class-string, attribute: AsDashboardWidget} $entry */
+    private static function isVisible(string $dashboard, array $entry): bool
+    {
+        // No permission means "signed in", as everywhere else
+        // (UiPermissions::permits): only a widget that says it is public
+        // is drawn for a guest.
+        $attribute = $entry['attribute'];
+        if (!$attribute->public && !UiPermissions::permits($attribute->permission)) {
+            return false;
+        }
+        if (is_subclass_of($entry['class'], UiWidgetPermissionInterface::class)
+            && !UiPermissions::permits($entry['class']::requiredPermission())) {
+            return false;
         }
 
-        return $visible;
+        return self::isForVisitor($dashboard, $entry['class']);
     }
 }
