@@ -19,7 +19,7 @@
         "semitexa/theme": ">=2026.10.14.0919 || dev-master",
         "symfony/console": "^7.0",
         "semitexa/prompt": "*",
-        "semitexa/platform-user": ">=2026.10.29.1052 || dev-master",
+        "semitexa/platform-user": ">=2026.12.22.1750 || dev-master",
         "semitexa/orm": ">=2026.11.25.1338 || dev-master"
     },
     "require-dev": {
@@ -43,7 +43,7 @@
                 "semitexa/ssr": "2026.12.25.0702",
                 "semitexa/llm": "2026.12.10.1734",
                 "semitexa/theme": "2026.10.14.0919",
-                "semitexa/platform-user": "2026.10.29.1052",
+                "semitexa/platform-user": "2026.12.22.1750",
                 "semitexa/orm": "2026.11.25.1338"
             }
         },

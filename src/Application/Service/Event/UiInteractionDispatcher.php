@@ -50,10 +50,10 @@ use Throwable;
  *                                 bounded by (exp - now) so a claim never
  *                                 outlives the ctx that authorised it.
  *                                 Already-claimed → 409 duplicate_dispatch.
- *   7. Authorization hook       — UiInteractionAuthorizerInterface. False
- *                                 return → 403 interaction_forbidden; the
- *                                 handler is never invoked, no patches
- *                                 are returned.
+ *   7. The site's word, then    — its app is closed to the visitor → 403
+ *      the authorization hook     app_closed; UiInteractionAuthorizerInterface
+ *                                 returns false → 403 interaction_forbidden.
+ *                                 The handler is not invoked, no patches.
  *   8. Handler invocation       — only now is the #[UiOn] method called.
  *   9. Patch validation         — patches must target the signed instance.
  *
@@ -332,9 +332,7 @@ final class UiInteractionDispatcher
             );
         }
 
-        $updatesPath = $methodBinding !== null && $methodBinding->updatesPath !== null
-            ? $methodBinding->updatesPath
-            : null;
+        $updatesPath = $methodBinding?->updatesPath;
 
         // Extract the optional `cfg` claim — server-trusted per-event
         // configuration the component signed into the manifest at
@@ -370,7 +368,8 @@ final class UiInteractionDispatcher
             formValues: $formValues,
         );
 
-        // Authorization hook. Runs AFTER replay claim so a denied attempt
+        UiInteractionAppGate::check($metadata, $externalBinding);
+        // Authorization hook. Both run AFTER replay claim so a denied attempt
         // still consumes its dispatchId — the client must mint a fresh id
         // before retrying with a different (or richer) credential set.
         $authorized = $methodBinding !== null

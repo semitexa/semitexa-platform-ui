@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Semitexa\PlatformUi\Application\Component\Builtin;
 
+use Semitexa\PlatformUi\Application\Service\Access\UiAppAccess;
 use Semitexa\PlatformUi\Application\Service\Validation\UiFieldValue;
 
 use Semitexa\PlatformUi\Application\Service\I18n\UiWords;
@@ -285,12 +286,16 @@ final class FormComponent implements UsesUiFieldRuleRegistry
                 props:                $event->props(),
             );
 
-            // Gate 1: action authorization. Runs BEFORE the security
+            // Gate 1: the site's word on the action's app, then the action
+            // authorization. Runs BEFORE the security
             // policy so an unauthorized caller never reaches any
             // CSRF / session token verification — a deny-by-identity
             // failure should not depend on whether the caller managed
             // to produce a CSRF token.
             try {
+                if (UiAppAccess::refuses($action::class)) {
+                    throw new UiFormSubmitActionAuthorizationException(UiAppAccess::refusal(), 'app_closed');
+                }
                 UiFormSubmitActionAuthorizer::getActive()->authorize(
                     new UiFormSubmitActionAuthorizationContext(
                         formInstanceId:       $event->instanceId,

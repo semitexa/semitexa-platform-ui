@@ -497,6 +497,7 @@ final class UiInteractionDispatcherTest extends TestCase
         self::assertSame('input', $captured->event->partName);
         self::assertSame('change', $captured->event->eventName);
         self::assertSame($dispatchId, $captured->event->dispatchId);
+        self::assertSame('value', (string) $captured->event?->updatesPath);
     }
 
     #[Test]

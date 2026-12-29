@@ -21,6 +21,7 @@ use Semitexa\PlatformUi\Domain\Model\Contract\UiContract;
 final readonly class UiComponentMetadata
 {
     public function __construct(
+        /** @var class-string */
         public string $class,
         public string $name,
         /** @var array<string, UiPartMetadata> */

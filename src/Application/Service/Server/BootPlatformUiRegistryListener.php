@@ -32,6 +32,7 @@ use Semitexa\PlatformUi\Application\Service\Submit\UiFormDatabaseDemoSubmissionR
 use Semitexa\PlatformUi\Application\Service\Submit\UiFormDemoSubmissionRepository;
 use Semitexa\PlatformUi\Application\Service\Submit\UiFormDemoSubmissionRepositoryInterface;
 use Semitexa\Core\Container\RequestScopedContainer;
+use Semitexa\PlatformUi\Application\Service\Access\UiAppAccess;
 use Semitexa\PlatformUi\Application\Service\Access\UiPermissions;
 use Semitexa\PlatformUi\Application\Service\Palette\UiCommandSources;
 use Semitexa\PlatformUi\Application\Service\Field\UiFieldTypes;
@@ -156,6 +157,7 @@ final class BootPlatformUiRegistryListener implements ServerLifecycleListenerInt
             fn (string $class): object => RequestScopedContainer::forCurrentExecution($this->container)->get($class),
         );
         UiPermissions::resolveFrom($this->container);
+        UiAppAccess::resolveFrom($this->container);
         // Component state (#[UiState], large props) lives in the shared store.
         UiComponentStates::resolveFrom($this->container);
         UiCommandSources::checkPermissionsWith(UiPermissions::allows(...));
