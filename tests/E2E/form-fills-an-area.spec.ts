@@ -1963,6 +1963,33 @@ test.describe('platform.form is held until all of its answer is here', () => {
         await expect(input('summary')).toBeEditable();
     });
 
+    /** tk-form-hold-and-other-locks-forget-each-other: with another holder left, what was drawn passed for a lock of the form. */
+    test('what an answer disables under the lock of another script is disabled when both have let go', async ({ page }) => {
+        const { form, input, save } = parts(await open(page, 'area'));
+        const target = { instance: await instance(form) };
+        const drawn = await form.evaluate((el) => {
+            const copy = el.cloneNode(true) as Element;
+            copy.querySelector('select[name="category"]')!.setAttribute('disabled', '');
+
+            return copy.outerHTML;
+        });
+        const another = (what: 'lock' | 'unlock') => form.evaluate((root, what) => {
+            const { core } = (window as unknown as { SemitexaUi: { core: Record<string, (el: Element, prop: string, by: unknown) => void> } }).SemitexaUi;
+            for (const name of ['category', 'channels[]']) core[what](root.querySelector(`select[name="${name}"]`)!, 'disabled', document);
+        }, what);
+        await another('lock');
+        await answer(page, () => patches({ op: 'morph', target, value: drawn }, { op: 'dispatch', target, value: 'ui-form:accepted' }), 'on the page\'s stream');
+        await watched(form);
+        await save.click();
+        await expect.poll(() => but(page, /later|dirty/)).toEqual(['answered: held', 'morph: held', 'dispatch: free']);
+        await expect(input('category')).toBeDisabled();
+        await expect(input('channels')).toBeDisabled();
+
+        await another('unlock');
+        await expect(input('channels')).toBeEnabled();
+        await expect(input('category'), 'the server\'s own').toBeDisabled();
+    });
+
     test('a patch that comes before the answer leaves it held, and what is of use meanwhile of use', async ({ page }) => {
         const { form, field, input } = parts(await open(page, 'area'));
         const summary = { instance: await instance(field('summary')), part: 'input' };

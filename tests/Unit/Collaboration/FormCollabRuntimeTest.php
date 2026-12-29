@@ -1536,27 +1536,88 @@ final class FormCollabRuntimeTest extends TestCase
     #[Test]
     public function a_lock_that_comes_while_the_form_is_being_sent_outlives_the_answer(): void
     {
-        $free = $this->frame($this->feedOf('field-lock', ['title', 'kind']));
-        $this->locks->acquire(self::SCOPE, 'kind', 'alice', 'Alice');
-        $locked = $this->frame($this->feedOf('field-lock', ['title', 'kind']));
-        $kind = function (array ...$steps): bool {
-            $seen = $this->editorSees([
-                'manifest' => self::manifest('field-lock', 'bob', ['title', 'kind']),
-                'inputs' => ['title' => 'Flat', 'kind' => ''],
-                'controls' => ['kind' => ['tag' => 'select', 'options' => [['value' => 'flat', 'selected' => true]]]],
-                'steps' => $steps,
-            ]);
-            self::assertFalse($seen['disabled']['title'], 'nobody holds the other one');
-
-            return $seen['disabled']['kind'];
-        };
+        [$locked, $free] = $this->locksOfAlice();
         $sent = ['hold' => 'kind'];
         $answered = ['free' => 'kind'];
 
-        self::assertTrue($kind($sent, ['snapshot' => $locked], $answered), 'Alice still has it');
-        self::assertFalse($kind($sent, ['snapshot' => $locked], $answered, ['snapshot' => $free]), 'she let go of it');
-        self::assertTrue($kind(['snapshot' => $locked], $sent, ['snapshot' => $free]), 'the form is still being sent');
-        self::assertFalse($kind(['snapshot' => $locked], $sent, ['snapshot' => $free], $answered));
+        self::assertTrue($this->isDisabled($sent, $locked, $answered), 'Alice still has it');
+        self::assertFalse($this->isDisabled($sent, $locked, $answered, $free), 'she let go of it');
+        self::assertTrue($this->isDisabled($locked, $sent, $free), 'the form is still being sent');
+        self::assertFalse($this->isDisabled($locked, $sent, $free, $answered));
+    }
+
+    /** The script of a form is started anew where the server draws it again: nobody lifted what the one before had locked. */
+    #[Test]
+    public function a_lock_of_a_script_that_has_ended_ends_with_it(): void
+    {
+        [$locked, $free] = $this->locksOfAlice();
+
+        self::assertFalse($this->isDisabled($locked, ['unmount' => true]), 'nobody tells this page of the lock any more');
+        self::assertTrue($this->isDisabled($locked, ['again' => true], $locked), 'Alice still has it');
+        self::assertFalse($this->isDisabled($locked, ['again' => true], $locked, $free), 'she let go of it');
+        self::assertTrue($this->isDisabled(['hold' => 'kind'], $locked, ['unmount' => true]), 'the form is still being sent');
+    }
+
+    /** A submit lifts the lock for a moment, for the browser to read the field. It is put back for whoever has the field then. */
+    #[Test]
+    public function a_field_that_somebody_still_holds_is_disabled_again_after_a_submit(): void
+    {
+        [$locked, $free] = $this->locksOfAlice();
+        $cancelled = ['submit' => ['prevent' => true]];
+        $later = ['elapse' => 1];
+
+        self::assertTrue($this->isDisabled($locked, ['hold' => 'kind'], $cancelled, $free, $later), 'the other script has it');
+        self::assertFalse($this->isDisabled($locked, ['hold' => 'kind'], $cancelled, $free, $later, ['free' => 'kind']));
+        self::assertFalse($this->isDisabled($locked, $cancelled, $free, $later), 'nobody has it');
+        self::assertFalse($this->isDisabled($locked, $cancelled, ['hold' => 'kind'], $later, $free, ['free' => 'kind']), 'held while it was lifted');
+        self::assertTrue($this->isDisabled($locked, $cancelled, ['disable' => 'kind'], $free, $later), 'the page did it meanwhile');
+        self::assertFalse($this->isDisabled($locked, ['enable' => 'kind'], $cancelled, $later), 'what the page has enabled is not locked by a submit');
+    }
+
+    /** What the server draws disabled while somebody holds it stays that when they let go, and the other way round. */
+    #[Test]
+    public function what_the_server_draws_under_a_lock_is_seen_when_it_ends(): void
+    {
+        [$locked, $free] = $this->locksOfAlice();
+        $off = ['draw' => 'kind', 'disabled' => true];
+        $on = ['draw' => 'kind', 'disabled' => false];
+        [$sent, $answered] = [['hold' => 'kind'], ['free' => 'kind']];
+
+        self::assertTrue($this->isDisabled($locked, $off, $free), 'the server has it disabled');
+        self::assertTrue($this->isDisabled($sent, $locked, $off, $answered, $free));
+        self::assertTrue($this->isDisabled($locked, $off, $sent, $free, $answered), 'the form was sent after that');
+        self::assertFalse($this->isDisabled($locked, $off, $on, $free), 'and enabled again');
+        self::assertTrue($this->isDisabled($locked, $on), 'Alice has it whatever the server draws');
+        self::assertTrue($this->isDisabled($off, $locked, $free), 'disabled before the lock came');
+        self::assertFalse($this->isDisabled($locked, $off, ['submit' => ['prevent' => true]], ['elapse' => 1], $on, $free), 'a submit in between');
+    }
+
+    /** @return array{array{snapshot: mixed}, array{snapshot: mixed}} Alice has the field `kind`, and has it no more */
+    private function locksOfAlice(): array
+    {
+        $free = $this->frame($this->feedOf('field-lock', ['title', 'kind']));
+        $this->locks->acquire(self::SCOPE, 'kind', 'alice', 'Alice');
+
+        return [['snapshot' => $this->frame($this->feedOf('field-lock', ['title', 'kind']))], ['snapshot' => $free]];
+    }
+
+    /**
+     * Whether the list `kind` is disabled for Bob after $steps.
+     *
+     * @param array<string, mixed> ...$steps
+     */
+    private function isDisabled(array ...$steps): bool
+    {
+        $seen = $this->editorSees([
+            'manifest' => self::manifest('field-lock', 'bob', ['title', 'kind']),
+            'inputs' => ['title' => 'Flat', 'kind' => ''],
+            'form' => true,
+            'controls' => ['kind' => ['tag' => 'select', 'options' => [['value' => 'flat', 'selected' => true]]]],
+            'steps' => $steps,
+        ]);
+        self::assertFalse($seen['disabled']['title'], 'nobody holds the other one');
+
+        return $seen['disabled']['kind'];
     }
 
     #[Test]

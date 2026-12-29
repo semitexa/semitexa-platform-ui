@@ -20,7 +20,8 @@ next release tag. This file is machine-read by `update:changelog` and the OS
   that had ended with the field, and was never sent.
 - A picture picked while its form is being sent no longer leaves the form's button disabled for good, and somebody else's lock on a field of
   a collaborative form that comes at that moment stays. The scripts that disable a control share one count of who holds it: `lock()`,
-  `unlock()` and `isLocked()` of `platform-ui/core`.
+  `unlock()` and `isLocked()` of `platform-ui/core`. What the server draws disabled meanwhile is disabled when the last one lets go, and a
+  collaborative form whose script is started anew no longer keeps a field locked for good.
 
 ## 2026.12.29.1016 — 2026-12-29
 

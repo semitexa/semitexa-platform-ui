@@ -512,7 +512,7 @@
 
     // ---- Who holds a control ------------------------------------------------
 
-    var LOCKS = new WeakMap(); // element -> { disabled: Set of holders, readOnly: Set of holders }
+    var LOCKS = new Map(); // element -> { disabled or readOnly: { by: the holders, own: as the page has it, lifted } }
 
     /**
      * Several runtimes disable the controls of one form: one that is being sent, a picture that is made
@@ -522,24 +522,63 @@
      * A control the page has disabled by itself is left alone: false.
      */
     function lock(el, prop, by) {
-        var held = LOCKS.get(el) || {};
-        if (el[prop] && !isLocked(el, prop)) return false;
-        LOCKS.set(el, held);
-        (held[prop] = held[prop] || new Set()).add(by);
-        el[prop] = true;
+        if (!lockOf(el, prop)) {
+            if (el[prop]) return false;
+            if (!LOCKS.has(el)) LOCKS.set(el, {});
+            LOCKS.get(el)[prop] = { by: new Set(), own: false, lifted: true };
+        }
+        lockOf(el, prop).by.add(by);
+        fasten(el, prop);
 
         return true;
     }
 
-    /** Free again with the last holder. Without a lock of this one, nothing is done. */
+    /** As the page has it with the last holder. Without a lock of this one, nothing is done. */
     function unlock(el, prop, by) {
-        if (isLocked(el, prop) && LOCKS.get(el)[prop].delete(by) && !isLocked(el, prop)) el[prop] = false;
+        var held = lockOf(el, prop);
+        if (!held || !held.by.delete(by) || held.by.size > 0) return;
+        if (!held.lifted) el[prop] = held.own;
+        delete LOCKS.get(el)[prop];
+        if (Object.keys(LOCKS.get(el)).length === 0) LOCKS.delete(el);
     }
 
     function isLocked(el, prop) {
-        var held = LOCKS.get(el);
+        return lockOf(el, prop) !== undefined;
+    }
 
-        return held !== undefined && held[prop] !== undefined && held[prop].size > 0;
+    function lockOf(el, prop) {
+        return (LOCKS.get(el) || {})[prop];
+    }
+
+    /** A held control as the page has it, until fasten(): for a form that is read. False: there was nothing to lift. */
+    function lift(el, prop) {
+        var held = lockOf(el, prop);
+        if (!held || held.lifted || !el[prop]) return false;
+        el[prop] = held.own;
+
+        return held.lifted = true;
+    }
+
+    /** Held again if anybody still does, whoever lifted it; what the page has made of it meanwhile is its own. */
+    function fasten(el, prop) {
+        var held = lockOf(el, prop);
+        if (!held) return;
+        if (held.lifted) held.own = el[prop];
+        held.lifted = false;
+        el[prop] = true;
+    }
+
+    /** Every held control as the page has it while `update` changes the page: one it draws disabled stays that. */
+    function withoutLocks(update) {
+        var lifted = [];
+        LOCKS.forEach(function (props, el) {
+            Object.keys(props).forEach(function (prop) { if (lift(el, prop)) lifted.push([el, prop]); });
+        });
+        try {
+            return update();
+        } finally {
+            lifted.forEach(function (one) { fasten(one[0], one[1]); });
+        }
     }
 
     ns.core = {
@@ -559,6 +598,9 @@
         lock: lock,
         unlock: unlock,
         isLocked: isLocked,
+        lift: lift,
+        fasten: fasten,
+        withoutLocks: withoutLocks,
         HUG_PATH: HUG_PATH
     };
 })();
@@ -585,4 +627,7 @@ export const hug = __core.hug;
 export const lock = __core.lock;
 export const unlock = __core.unlock;
 export const isLocked = __core.isLocked;
+export const lift = __core.lift;
+export const fasten = __core.fasten;
+export const withoutLocks = __core.withoutLocks;
 export const HUG_PATH = __core.HUG_PATH;
