@@ -10,6 +10,7 @@ next release tag. This file is machine-read by `update:changelog` and the OS
 ### Fixed
 - On a PHP without the mbstring extension a component that keeps its value in the address (`#[UiUrl]`) died when that value was
   sent: `mb_strcut()` is in no polyfill.
+- A form, a grid's action or an event of a component of an application that the site turned off no longer writes. A window opened before that kept its form, and what a form sends comes by an address that is part of no application, so nobody asked the site. Put `#[PartOfApp(<the application's class>)]` on the class that runs, and the visitor reads that the application is not open to them. A class without it is as before.
 
 ## 2026.12.29.1016 — 2026-12-29
 

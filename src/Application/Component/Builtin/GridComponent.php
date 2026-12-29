@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Semitexa\PlatformUi\Application\Component\Builtin;
 
+use Semitexa\PlatformUi\Application\Service\Access\UiAppAccess;
 use Semitexa\PlatformUi\Application\Service\Grid\UiGridActions;
 use Semitexa\PlatformUi\Application\Service\Primitive\Builtin\ButtonPrimitive;
 use Semitexa\PlatformUi\Attribute\AsUiContract;
@@ -18,6 +19,7 @@ use Semitexa\PlatformUi\Domain\Model\Event\UiInteractionResult;
 use Semitexa\PlatformUi\Domain\Model\Event\UiResponsePatch;
 use Semitexa\PlatformUi\Domain\Model\Grid\UiGridAction;
 use Semitexa\PlatformUi\Domain\Model\Grid\UiGridActionContext;
+use Semitexa\PlatformUi\Domain\Model\Grid\UiGridActionResult;
 use Semitexa\Ssr\Attribute\AsComponent;
 
 /**
@@ -90,12 +92,14 @@ final class GridComponent
         if ($action === null || !is_array($ids) || !array_is_list($ids)) {
             throw new UiInteractionUnprocessableException('invalid_grid_action', 'The grid was not rendered with this action.');
         }
+        $plain = [];
         foreach ($ids as $id) {
             if (!is_string($id) || preg_match('/\A[A-Za-z0-9_.:-]{1,128}\z/', $id) !== 1) {
                 throw new UiInteractionUnprocessableException('invalid_grid_action_ids', 'Row ids must be short plain strings.');
             }
+            $plain[] = $id;
         }
-        $ids = array_values(array_unique($ids));
+        $ids = array_values(array_unique($plain));
         $scope = is_string($value['scope'] ?? null) ? $value['scope'] : '';
         $fits = match ($scope) {
             'row' => count($ids) === 1,
@@ -107,7 +111,9 @@ final class GridComponent
             throw new UiInteractionUnprocessableException('invalid_grid_action_scope', sprintf('Action "%s" does not run as "%s" on %d row(s).', $action->id, $scope, count($ids)));
         }
 
-        $result = $handler->handle(new UiGridActionContext($event->instanceId, $action, $scope, $ids, $props));
+        $result = UiAppAccess::refuses($handler::class)
+            ? UiGridActionResult::refused(UiAppAccess::refusal())
+            : $handler->handle(new UiGridActionContext($event->instanceId, $action, $scope, $ids, $props));
 
         return UiInteractionResult::patch([
             UiResponsePatch::toast($event->instanceId, $result->message, $result->ok ? 'success' : 'error'),
