@@ -114,17 +114,27 @@ for (const { what, was, is, name, kept } of [
     });
 }
 
-test('an upload on its way to a field that is no more ends with it, and what waited for it goes on', async ({ page }) => {
+for (const [what, shrinking] of [['an upload on its way to', false], ['a picture still being made smaller for', true]] as const) test(`${what} a field that is no more ends with it, and what waited for it goes on`, async ({ page }) => {
     await page.goto(FORMS, { waitUntil: 'networkidle' });
     const field = part(page.locator('[data-test="upload-form"]'), 'avatar');
     await drawnAs(page, 'uci_photo_of_bob', 'avatar');
     const sent = await fiveMinutesLater(page);
     let letGo = () => {};
+    let uploads = 0;
     const held = new Promise<void>((resolve) => { letGo = resolve; });
     await page.route('**/__semitexa_hug', async (route) => {
-        if ((route.request().headers()['content-type'] ?? '').startsWith('multipart/')) await held;
+        if ((route.request().headers()['content-type'] ?? '').startsWith('multipart/')) { uploads++; await held; }
         await route.fallback().catch(() => {}); // the page gave it up
     });
+    if (shrinking) {
+        await page.exposeFunction('letGo', () => held);
+        await page.evaluate(() => {
+            // The picture is read through an image of its own (image-shrink.js), which has not loaded until then.
+            window.Image = class extends window.Image {
+                set src(url: string) { (window as any).letGo().then(() => { super.src = url; }); }
+            };
+        });
+    }
     await page.evaluate(() => {
         (window as any).ended = 0;
         document.addEventListener('ui-upload:end', () => { (window as any).ended++; });
@@ -141,6 +151,7 @@ test('an upload on its way to a field that is no more ends with it, and what wai
     await page.waitForTimeout(500);
     await expect(field.locator('[data-ui-part="input"]')).toHaveValue('');
     expect(await page.evaluate(() => (window as any).ended)).toBe(1);
+    expect(uploads).toBe(shrinking ? 0 : 1);
 });
 
 test('a field the server draws anew of its own accord is as the server says, without the file', async ({ page }) => {

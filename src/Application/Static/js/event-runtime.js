@@ -1763,9 +1763,9 @@ import { withCsrf, mount, envelope, hug, wordsOf } from 'platform-ui/core';
     }
 
     /**
-     * The upload field of the same name and the same component. An instance
-     * the template did not name is made anew at every drawing: there the name
-     * alone says it.
+     * The upload field of the same name in the same instance. An instance the
+     * template did not name gets another id at every drawing: there the name
+     * alone says it, and no component is compared.
      */
     function isSameUpload(from, to) {
         var made = /^uci_[0-9a-f]{16}$/;
