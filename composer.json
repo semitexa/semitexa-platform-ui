@@ -24,7 +24,7 @@
     },
     "require-dev": {
         "phpunit/phpunit": "^10.0",
-        "semitexa/testing": "*"
+        "semitexa/testing": ">=2026.09.11.0529 || dev-master"
     },
     "autoload": {
         "psr-4": {
@@ -43,6 +43,7 @@
                 "semitexa/core": "2026.12.29.1016",
                 "semitexa/ssr": "2026.12.25.0702",
                 "semitexa/llm": "2026.12.10.1734",
+                "semitexa/testing": "2026.09.11.0529",
                 "semitexa/theme": "2026.10.14.0919",
                 "semitexa/platform-user": "2026.12.22.1750",
                 "semitexa/orm": "2026.11.25.1338"
