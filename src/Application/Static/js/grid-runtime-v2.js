@@ -523,7 +523,8 @@ import { withCsrf, openFeedChannel, mount, wordsOf as wordsIn } from 'platform-u
                     var label = typeof overlay.label === 'string' ? overlay.label : humanizeFieldName(field);
                     var kind = overlay.input === 'date' ? 'date' : (overlay.input === 'number' ? 'number' : 'text');
                     var group = el('fieldset', { 'data-ui-grid-filter-range': field, 'sx-layout': 'stack', 'sx-gap': '1', style: 'border:0;margin:0;padding:0;min-width:12rem;' });
-                    group.appendChild(el('legend', { 'ui-text': 'label', style: 'font-size:0.8125rem;font-weight:500;padding:0;' }, label));
+                    // The gap of a stack passes a legend by: it stands above the fieldset's content.
+                    group.appendChild(el('legend', { 'ui-text': 'label', style: 'font-size:0.8125rem;font-weight:500;padding:0;margin-bottom:var(--ui-space-1);' }, label));
                     var row = el('div', { 'sx-layout': 'cluster', 'sx-gap': '1', style: 'flex-wrap:nowrap;' });
                     var pair = {};
                     [['gte', 'from'], ['lte', 'to']].forEach(function (end) {
@@ -577,7 +578,7 @@ import { withCsrf, openFeedChannel, mount, wordsOf as wordsIn } from 'platform-u
             if (actions.length > 0 || serverHeader.length > 0) {
                 var toolbar = el('div', { 'data-ui-grid-toolbar': '', 'ui-zone': 'top', 'sx-layout': 'cluster', 'sx-gap': '3', 'sx-align': 'center', style: 'flex-wrap:wrap;' });
                 serverHeader.forEach(function (action) {
-                    var hbtn = serverButton(action, { style: 'font-size:0.8125rem;' });
+                    var hbtn = serverButton(action, {});
                     hbtn.addEventListener('click', function () { runServerAction(action, 'header', [], null); });
                     toolbar.appendChild(hbtn);
                 });

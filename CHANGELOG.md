@@ -10,6 +10,9 @@ next release tag. This file is machine-read by `update:changelog` and the OS
 ### Added
 - A dashboard widget may say at each draw whether it is for this visitor (`UiWidgetForVisitorInterface`): one of an application the site turned off, for example. A widget that says no, or cannot say, is left out as one without its permission is: no card, nothing computed, nothing watched.
 
+### Fixed
+- A table's own action above its rows looks like a button, as the same action does in a row: it was drawn as plain text. The label of a from–to filter stands as far from its inputs as the labels beside it.
+
 ## 2026.12.27.0436 — 2026-12-27
 
 ### Fixed
