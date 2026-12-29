@@ -19,6 +19,7 @@ use Semitexa\PlatformUi\Application\Console\Command\Skins\ExplainPromptCommand;
 use Semitexa\PlatformUi\Application\Console\Command\Skins\GenerateSkinCommand;
 use Semitexa\PlatformUi\Application\Console\Command\Skins\RefineSkinCommand;
 use Semitexa\PlatformUi\Application\Console\Command\Skins\RunCommand;
+use Semitexa\PlatformUi\Tests\Support\KeptStatics;
 use Semitexa\Testing\Traits\BuildsContainerManagedObjects;
 use Symfony\Component\Console\Command\Command;
 use Symfony\Component\Console\Tester\CommandTester;
@@ -37,6 +38,8 @@ final class SkinCommandsAskTheProviderInUseTest extends TestCase
 
     private string|false $backend = false;
 
+    private KeptStatics $statics;
+
     /** A project of its own, with the skin that skins:refine changes. */
     protected function setUp(): void
     {
@@ -47,7 +50,7 @@ final class SkinCommandsAskTheProviderInUseTest extends TestCase
         mkdir($this->root . '/src/modules', recursive: true);
         file_put_contents($this->root . '/composer.json', '{}');
         chdir($this->root);
-        ProjectRoot::reset();
+        $this->statics = KeptStatics::of(ProjectRoot::class);
         $made = new CommandTester(self::command(GenerateSkinCommand::class, []));
         self::assertSame(Command::SUCCESS, $made->execute(['algorithm' => 'balanced', 'hex' => '#336699', '--name' => 'mine', '--write' => true]), $made->getDisplay());
     }
@@ -55,7 +58,7 @@ final class SkinCommandsAskTheProviderInUseTest extends TestCase
     protected function tearDown(): void
     {
         chdir($this->before);
-        ProjectRoot::reset();
+        $this->statics->putBack();
         putenv($this->backend === false ? 'LLM_BACKEND' : 'LLM_BACKEND=' . $this->backend);
         foreach (new \RecursiveIteratorIterator(new \RecursiveDirectoryIterator($this->root, \FilesystemIterator::SKIP_DOTS), \RecursiveIteratorIterator::CHILD_FIRST) as $file) {
             self::assertInstanceOf(\SplFileInfo::class, $file);
@@ -75,10 +78,10 @@ final class SkinCommandsAskTheProviderInUseTest extends TestCase
     #[TestWith([RunCommand::class, []])]
     public function the_stored_connection_is_asked_and_without_one_that_of_the_settings(string $command, array $asked): void
     {
-        $ours = static fn (bool $keyIsUnusable = false): LlmConnection => new LlmConnection('c1', 'first', 'Ours', ['its-model'], address: 'http://stored.test', keyIsUnusable: $keyIsUnusable);
+        $ours = static fn (bool $keyIsUnusable = false): LlmConnection => new LlmConnection('c1', 'first', '<info>Ours</info>', ['its-model'], address: 'http://stored.test', keyIsUnusable: $keyIsUnusable);
         foreach ([
             'at http://stored.test is unreachable.' => [$ours()],
-            'The connection "Ours" has a key that cannot be used.' => [$ours(true)],
+            'The connection "<info>Ours</info>" has a key that cannot be used.' => [$ours(true)],
             'at http://second.test is unreachable.' => [],
         ] as $said => $stored) {
             $run = new CommandTester(self::command($command, $stored));

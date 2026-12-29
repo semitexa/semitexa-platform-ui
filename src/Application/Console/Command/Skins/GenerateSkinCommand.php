@@ -19,6 +19,7 @@ use Semitexa\Theme\Application\Service\Skin\SkinManifest;
 use Semitexa\Theme\Application\Service\Skin\TokenEmitter;
 use Semitexa\Theme\Discovery\SkinDiscovery;
 use Symfony\Component\Console\Command\Command;
+use Symfony\Component\Console\Formatter\OutputFormatter;
 use Symfony\Component\Console\Input\InputArgument;
 use Symfony\Component\Console\Input\InputInterface;
 use Symfony\Component\Console\Input\InputOption;
@@ -200,7 +201,7 @@ final class GenerateSkinCommand extends Command
 
     private function fail(OutputInterface $output, string $message): int
     {
-        $output->writeln("<error>{$message}</error>");
+        $output->writeln('<error>' . OutputFormatter::escape($message) . '</error>');
         return Command::FAILURE;
     }
 

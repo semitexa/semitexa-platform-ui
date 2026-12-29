@@ -17,6 +17,7 @@ use Semitexa\Theme\Application\Service\Skin\SkinManifest;
 use Semitexa\Theme\Application\Service\Skin\TokenEmitter;
 use Semitexa\Theme\Discovery\SkinDiscovery;
 use Symfony\Component\Console\Command\Command;
+use Symfony\Component\Console\Formatter\OutputFormatter;
 use Symfony\Component\Console\Input\InputArgument;
 use Symfony\Component\Console\Input\InputInterface;
 use Symfony\Component\Console\Input\InputOption;
@@ -103,7 +104,7 @@ final class RefineSkinCommand extends Command
         }
         $algorithm = $registry->get($existing->algorithm);
 
-        $llm = null;
+        $askedModel = null;
         try {
             if (is_string($prompt) && $prompt !== '') {
                 $llm = $this->providers->provider();
@@ -112,6 +113,7 @@ final class RefineSkinCommand extends Command
                     return $this->fail($output, $asJson, $problem);
                 }
                 $resolver = new RefinementResolver($llm);
+                $askedModel = $llm->model();
                 $llmOutcome = $resolver->resolve($algorithm, $existing->knobs, $prompt);
                 $deltas = $llmOutcome['deltas'];
                 $rationale = $llmOutcome['rationale'];
@@ -156,7 +158,7 @@ final class RefineSkinCommand extends Command
         if ($source === 'prompt') {
             $historyEntry['prompt'] = $prompt;
             $historyEntry['llm'] = [
-                'model' => $llm?->model(),
+                'model' => $askedModel,
                 'attempts' => $llmOutcome['attempts'] ?? null,
                 'latency_ms' => $llmOutcome['latency_ms'] ?? null,
             ];
@@ -257,7 +259,7 @@ final class RefineSkinCommand extends Command
                 'error' => $message,
             ], JSON_PRETTY_PRINT), OutputInterface::OUTPUT_RAW);
         } else {
-            $output->writeln("<error>{$message}</error>");
+            $output->writeln('<error>' . OutputFormatter::escape($message) . '</error>');
         }
         return Command::FAILURE;
     }

@@ -63,7 +63,7 @@ final class ExplainPromptCommand extends Command
         try {
             $result = $factory->create()->resolve($prompt);
         } catch (\Throwable $e) {
-            $output->writeln("<error>Resolution failed: {$e->getMessage()}</error>");
+            $output->writeln('<error>Resolution failed: ' . OutputFormatter::escape($e->getMessage()) . '</error>');
             return Command::FAILURE;
         }
 
