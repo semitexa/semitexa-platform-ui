@@ -1747,11 +1747,8 @@ import { withCsrf, mount, envelope, hug, wordsOf } from 'platform-ui/core';
                 return;
             }
             // Whole: with the file input goes the upload that was on its way,
-            // and a submit that waited for it goes on.
+            // and a submit that waited for it goes on (upload-runtime).
             from.replaceWith(to.cloneNode(true));
-            if (from.hasAttribute('data-ui-uploading')) {
-                setTimeout(function () { document.dispatchEvent(new CustomEvent('ui-upload:end')); }, 0);
-            }
             return;
         }
         syncAttributes(from, to);
@@ -1763,9 +1760,10 @@ import { withCsrf, mount, envelope, hug, wordsOf } from 'platform-ui/core';
     }
 
     /**
-     * The upload field of the same name in the same instance. An instance the
-     * template did not name gets another id at every drawing: there the name
-     * alone says it, and no component is compared.
+     * The upload field of the same name in the same instance. The component that
+     * is drawn again keeps its id, and one inside it that the template did not
+     * name gets another at every drawing: there the name alone says it, and no
+     * component is compared.
      */
     function isSameUpload(from, to) {
         var made = /^uci_[0-9a-f]{16}$/;

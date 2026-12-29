@@ -1213,6 +1213,49 @@ test.describe('platform.form says whether it holds changes nobody saved', () => 
         await expect(form).not.toHaveAttribute('data-ui-form-dirty');
     });
 
+    /**
+     * tk-upload-field-put-back-later-holds-its-form: a script takes the field out and puts it back a moment later, into
+     * another place of the form for one. The upload ended with it, and the form waited for that upload for ever.
+     */
+    test('a file field that is put back later sends its file again', async ({ page }) => {
+        const { form, field, input, save, status } = parts(await open(page, 'area', { which: 'upload-form' }));
+        let uploads = 0;
+        await page.route(HUG, async (route) => {
+            if (!(route.request().headers()['content-type'] ?? '').startsWith('multipart/')) return route.continue();
+            // The first is on its way until the page gives it up.
+            if (++uploads > 1) await route.continue();
+        });
+        await field('avatar').locator('input[type="file"]').setInputFiles(png);
+        await expect.poll(() => uploads).toBe(1);
+
+        const without = await field('avatar').evaluate(async (el) => {
+            const [root, place, next] = [el.querySelector('[data-ui-upload-root]')!, el.parentNode!, el.nextSibling];
+            el.remove();
+            await new Promise((later) => setTimeout(later, 50));
+            const uploading = root.hasAttribute('data-ui-uploading');
+            place.insertBefore(el, next);
+
+            return uploading;
+        });
+        expect(without, 'off the page nothing is on its way').toBe(false);
+
+        await expect(input('avatar')).toHaveValue(/^sc1\./);
+        await expect(form.locator('[data-ui-uploading]')).toHaveCount(0);
+        expect(uploads).toBe(2);
+        await save.click();
+        await expect(status).toHaveText(/^Saved me\.png/);
+
+        // One that was there when the field went is not sent again.
+        await field('avatar').evaluate(async (el) => {
+            const [place, next] = [el.parentNode!, el.nextSibling];
+            el.remove();
+            await new Promise((later) => setTimeout(later, 50));
+            place.insertBefore(el, next);
+        });
+        await settled(page);
+        expect(uploads).toBe(2);
+    });
+
     test('a file field without a file holds none, also after one that was saved', async ({ page }) => {
         const { form, field, input, save } = parts(await open(page, 'area', { which: 'upload-form' }));
         const target = { instance: await instance(form) };

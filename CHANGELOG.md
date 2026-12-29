@@ -16,6 +16,8 @@ next release tag. This file is machine-read by `update:changelog` and the OS
 - The commands that ask a model about a skin (`skins:generate --prompt`, `skins:refine --prompt`, `skins:explain-prompt`, `skins:eval:run`) ask
   the one that is in use: a connection stored in "AI providers" first, then the one `LLM_BACKEND` names. They asked one and the same
   provider with its key of `.env`, whatever was chosen. A stored key that cannot be used is named as the reason.
+- A file field that a script takes off the page during its upload and puts back later sends the file again. Its form waited for the upload
+  that had ended with the field, and was never sent.
 
 ## 2026.12.29.1016 — 2026-12-29
 
