@@ -50,6 +50,12 @@ test.describe('a browser in German', () => {
         expect(await dates(page, 'uk')).toEqual(['31 трав. 2026 р., 22:39 UTC', '31 трав. 1990 р.']);
     });
 
+    test('a page in Thai has them in Thai, of the years that were stored', async ({ page }) => {
+        const [seen, born] = await dates(page, 'th');
+        expect(seen).toMatch(/พ\.ค\..*2026/);
+        expect(born).toMatch(/พ\.ค\..*1990/);
+    });
+
     for (const [what, lang] of [['a language it does not know', 'tlh'], ['no language at all', '*'], ['no word of its language', null]] as const) {
         test(`a page with ${what} has them in English`, async ({ page }) => {
             expect(await dates(page, lang)).toEqual(['May 31, 2026, 10:39 PM UTC', 'May 31, 1990']);
@@ -69,10 +75,13 @@ test.describe('a browser in the English of Britain', () => {
     });
 });
 
-test.describe('a browser in Serbian written in Latin letters', () => {
-    test.use({ locale: 'sr-Latn-RS' });
+// The second one says its letters by the country alone.
+for (const locale of ['sr-Latn-RS', 'sr-ME']) {
+    test.describe(`a browser in Serbian written in Latin letters (${locale})`, () => {
+        test.use({ locale });
 
-    test('a page in Serbian keeps its own letters', async ({ page }) => {
-        expect((await dates(page, 'sr')).join()).toMatch(/мај/);
+        test('a page in Serbian keeps its own letters', async ({ page }) => {
+            expect((await dates(page, 'sr')).join()).toMatch(/мај/);
+        });
     });
-});
+}

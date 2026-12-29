@@ -209,7 +209,8 @@ import { withCsrf, openFeedChannel, mount, localeOf, wordsOf as wordsIn } from '
 
     // A stored moment (UTC ISO) or date, written in the page's language but
     // in UTC — the zone it was entered and stored in — with the zone shown and
-    // the machine value kept in <time datetime>. Unparseable values stay as written.
+    // the machine value kept in <time datetime>. The year is the stored one, as in the
+    // calendar: Thai alone would count it from the Buddha. Unparseable values stay as written.
     function timeCell(value, format, locale) {
         var dateOnly = format === 'date' && /^\d{4}-\d{2}-\d{2}$/.test(value);
         // Without a zone ("2026-05-31 06:39") a browser reads LOCAL time; stored
@@ -218,8 +219,8 @@ import { withCsrf, openFeedChannel, mount, localeOf, wordsOf as wordsIn } from '
         var parsed = new Date(dateOnly ? value + 'T00:00:00Z' : (zoneless ? value.replace(' ', 'T') + 'Z' : value));
         if (isNaN(parsed.getTime())) return document.createTextNode(value);
         var options = dateOnly
-            ? { dateStyle: 'medium', timeZone: 'UTC' }
-            : { year: 'numeric', month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit', timeZone: 'UTC', timeZoneName: 'short' };
+            ? { calendar: 'gregory', dateStyle: 'medium', timeZone: 'UTC' }
+            : { calendar: 'gregory', year: 'numeric', month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit', timeZone: 'UTC', timeZoneName: 'short' };
         var text;
         try { text = new Intl.DateTimeFormat(locale, options).format(parsed); } catch (e) { text = value; }
         return el('time', { datetime: value, title: value }, text);
