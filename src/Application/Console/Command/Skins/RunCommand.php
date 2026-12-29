@@ -7,11 +7,13 @@ namespace Semitexa\PlatformUi\Application\Console\Command\Skins;
 use ReflectionClass;
 use Semitexa\Core\Attribute\AsCommand;
 use Semitexa\Core\Attribute\InjectAsReadonly;
-use Semitexa\Llm\Domain\Contract\LlmProviderInterface;
+use Semitexa\Llm\Application\Service\LlmProviderResolver;
 use Semitexa\PlatformUi\Application\Service\SkinResolver\Eval\ResolverScorer;
 use Semitexa\PlatformUi\Application\Service\SkinResolver\Llm\PromptResolverFactory;
+use Semitexa\PlatformUi\Application\Service\SkinResolver\Llm\ProviderCheck;
 use Semitexa\PlatformUi\Application\Service\SkinResolver\Llm\ValidationException;
 use Symfony\Component\Console\Command\Command;
+use Symfony\Component\Console\Formatter\OutputFormatter;
 use Symfony\Component\Console\Input\InputInterface;
 use Symfony\Component\Console\Input\InputOption;
 use Symfony\Component\Console\Output\OutputInterface;
@@ -23,7 +25,7 @@ use Symfony\Component\Console\Output\OutputInterface;
 final class RunCommand extends Command
 {
     #[InjectAsReadonly]
-    protected LlmProviderInterface $llmProvider;
+    protected LlmProviderResolver $providers;
 
     protected function configure(): void
     {
@@ -49,12 +51,14 @@ final class RunCommand extends Command
             return Command::FAILURE;
         }
 
-        if (!$this->llmProvider->healthCheck()) {
-            $output->writeln("<error>LLM provider '{$this->llmProvider->name()}' at {$this->llmProvider->baseUrl()} is unreachable.</error>");
+        $llm = $this->providers->provider();
+        $problem = ProviderCheck::problemOf($llm);
+        if ($problem !== null) {
+            $output->writeln('<error>' . OutputFormatter::escape($problem) . '</error>');
             return Command::FAILURE;
         }
 
-        $factory = new PromptResolverFactory($this->llmProvider, $packageRoot . '/resources');
+        $factory = new PromptResolverFactory($llm, $packageRoot . '/resources');
         $resolver = $factory->create();
         $scorer = new ResolverScorer();
 
@@ -128,7 +132,7 @@ final class RunCommand extends Command
 
         $summary = [
             'artifact' => 'semitexa.platform-ui.eval-report/v1',
-            'model' => $this->llmProvider->model(),
+            'model' => $llm->model(),
             'fixtures_path' => $fixturesPath,
             'total' => $total,
             'hits' => $hits,
@@ -150,7 +154,7 @@ final class RunCommand extends Command
             $output->writeln('');
             $output->writeln(sprintf(
                 '<info>Hits: %d/%d (%.0f%%)  Misses: %d  Errors: %d  Model: %s</info>',
-                $hits, $total, $rate * 100, $fails, $errors, $this->llmProvider->model(),
+                $hits, $total, $rate * 100, $fails, $errors, $llm->model(),
             ));
             $output->writeln("Report: {$reportPath}");
             if ($rate < $threshold) {

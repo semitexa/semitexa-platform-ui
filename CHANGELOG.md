@@ -13,6 +13,9 @@ next release tag. This file is machine-read by `update:changelog` and the OS
 - A form, a grid's action or an event of a component of an application that the site turned off no longer writes. A window opened before that kept its form, and what a form sends comes by an address that is part of no application, so nobody asked the site. Put `#[PartOfApp(<the application's class>)]` on the class that runs. The form or the grid then says that the application is not open to the visitor, and an event of a component is answered with 403 `app_closed`. A class without it is as before.
 - Options of a segmented control that do not fit beside each other go on in the next row. They stood outside the bar, and a page scrolled
   sideways on a phone. One with icons only stays in one row.
+- The commands that ask a model about a skin (`skins:generate --prompt`, `skins:refine --prompt`, `skins:explain-prompt`, `skins:eval:run`) ask
+  the one that is in use: a connection stored in "AI providers" first, then the one `LLM_BACKEND` names. They asked one and the same
+  provider with its key of `.env`, whatever was chosen. A stored key that cannot be used is named as the reason.
 
 ## 2026.12.29.1016 — 2026-12-29
 

@@ -6,9 +6,11 @@ namespace Semitexa\PlatformUi\Application\Console\Command\Skins;
 
 use Semitexa\Core\Attribute\AsCommand;
 use Semitexa\Core\Attribute\InjectAsReadonly;
-use Semitexa\Llm\Domain\Contract\LlmProviderInterface;
+use Semitexa\Llm\Application\Service\LlmProviderResolver;
 use Semitexa\PlatformUi\Application\Service\SkinResolver\Llm\PromptResolverFactory;
+use Semitexa\PlatformUi\Application\Service\SkinResolver\Llm\ProviderCheck;
 use Symfony\Component\Console\Command\Command;
+use Symfony\Component\Console\Formatter\OutputFormatter;
 use Symfony\Component\Console\Input\InputArgument;
 use Symfony\Component\Console\Input\InputInterface;
 use Symfony\Component\Console\Input\InputOption;
@@ -36,7 +38,7 @@ use Semitexa\Core\Tool\ToolConfirmation;
 final class ExplainPromptCommand extends Command
 {
     #[InjectAsReadonly]
-    protected LlmProviderInterface $llmProvider;
+    protected LlmProviderResolver $providers;
 
     protected function configure(): void
     {
@@ -49,12 +51,14 @@ final class ExplainPromptCommand extends Command
     {
         $prompt = (string) $input->getArgument('prompt');
 
-        if (!$this->llmProvider->healthCheck()) {
-            $output->writeln("<error>LLM provider '{$this->llmProvider->name()}' at {$this->llmProvider->baseUrl()} is unreachable.</error>");
+        $llm = $this->providers->provider();
+        $problem = ProviderCheck::problemOf($llm);
+        if ($problem !== null) {
+            $output->writeln('<error>' . OutputFormatter::escape($problem) . '</error>');
             return Command::FAILURE;
         }
 
-        $factory = new PromptResolverFactory(provider: $this->llmProvider);
+        $factory = new PromptResolverFactory(provider: $llm);
 
         try {
             $result = $factory->create()->resolve($prompt);
