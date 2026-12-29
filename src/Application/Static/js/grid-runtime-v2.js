@@ -40,7 +40,7 @@
 // ES module: CSRF plumbing + the live-feed transport arrive through the
 // import map ('platform-ui/core' -> fingerprinted URL); the import graph
 // guarantees the core is initialized before this executes.
-import { withCsrf, openFeedChannel, mount, wordsOf as wordsIn } from 'platform-ui/core';
+import { withCsrf, openFeedChannel, mount, localeOf, wordsOf as wordsIn } from 'platform-ui/core';
 
 (function () {
     'use strict';
@@ -207,10 +207,10 @@ import { withCsrf, openFeedChannel, mount, wordsOf as wordsIn } from 'platform-u
         return node;
     }
 
-    // A stored moment (UTC ISO) or date, formatted for the visitor's locale but
+    // A stored moment (UTC ISO) or date, written in the page's language but
     // in UTC — the zone it was entered and stored in — with the zone shown and
     // the machine value kept in <time datetime>. Unparseable values stay as written.
-    function timeCell(value, format) {
+    function timeCell(value, format, locale) {
         var dateOnly = format === 'date' && /^\d{4}-\d{2}-\d{2}$/.test(value);
         // Without a zone ("2026-05-31 06:39") a browser reads LOCAL time; stored
         // values are UTC, so say so before parsing.
@@ -221,7 +221,7 @@ import { withCsrf, openFeedChannel, mount, wordsOf as wordsIn } from 'platform-u
             ? { dateStyle: 'medium', timeZone: 'UTC' }
             : { year: 'numeric', month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit', timeZone: 'UTC', timeZoneName: 'short' };
         var text;
-        try { text = new Intl.DateTimeFormat(undefined, options).format(parsed); } catch (e) { text = value; }
+        try { text = new Intl.DateTimeFormat(locale, options).format(parsed); } catch (e) { text = value; }
         return el('time', { datetime: value, title: value }, text);
     }
 
@@ -337,6 +337,7 @@ import { withCsrf, openFeedChannel, mount, wordsOf as wordsIn } from 'platform-u
 
     function createInstance(root, gridId, endpoint, contract, shellActions, emptyMessage, rowActions, serverActions) {
         var word = wordsOf(root);
+        var locale = localeOf(root);
         // The page's locale prefix, printed by the server (see inPageLocale).
         var localePrefix = root.getAttribute('data-ui-grid-locale-prefix') || '';
         if (!/^(\/[A-Za-z]{2,3}([_-][A-Za-z0-9]{2,8})?)?$/.test(localePrefix)) localePrefix = '';
@@ -1478,7 +1479,7 @@ import { withCsrf, openFeedChannel, mount, wordsOf as wordsIn } from 'platform-u
                             td.textContent = value;
                         }
                     } else if ((col.format === 'datetime' || col.format === 'date') && value !== '') {
-                        td.appendChild(timeCell(value, col.format));
+                        td.appendChild(timeCell(value, col.format, locale));
                     } else if (col.format === 'boolean') {
                         var yes = row[col.field] === true || value === '1' || value === 'true';
                         td.appendChild(el('span', { 'data-ui-grid-boolean': yes ? 'yes' : 'no', 'aria-label': yes ? word('yes', 'Yes') : word('no', 'No'), title: yes ? word('yes', 'Yes') : word('no', 'No') }, yes ? '✓' : '–'));
