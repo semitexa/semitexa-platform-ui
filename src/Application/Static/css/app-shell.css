@@ -55,10 +55,15 @@
             border-bottom: 1px solid var(--ui-border-subtle);
             view-transition-name: app-topbar;
         }
-        [ui-app-brand] { font-weight: 600; letter-spacing: -0.01em; color: var(--ui-text-primary); text-decoration: none; white-space: nowrap; }
+        /* Short of room, the search box gives way first and then the name; the
+           menu button keeps its size, whatever stands at the end. */
+        [ui-app-brand] { min-width: 0; overflow: hidden; text-overflow: ellipsis; font-weight: 600; letter-spacing: -0.01em; color: var(--ui-text-primary); text-decoration: none; white-space: nowrap; }
         [ui-app-topbar-center] { flex: 1; display: flex; justify-content: center; min-width: 0; }
+        [ui-app-topbar-center] > *, [ui-app-topbar-center] [ui-command-trigger] { min-width: 0; max-width: 100%; }
+        [ui-app-topbar-center] [ui-command-trigger] { width: 14rem; }
         [ui-app-topbar-end] { display: flex; align-items: center; gap: var(--ui-space-2); }
         [ui-app-menu] {
+            flex: none;
             display: none;
             place-items: center;
             width: 2.25rem;
@@ -212,6 +217,16 @@
             }
             :root[data-app-sidebar="collapsed"] & [ui-app-sidebar]:popover-open [ui-app-nav-link] { justify-content: flex-start; padding: 0 var(--ui-space-2-5); }
             [ui-app-main] { padding: var(--ui-space-4); }
+        }
+
+        /* ---- a phone: the search box is its icon, the name takes what is left ---- */
+        @container app (width < 40rem) {
+            [ui-app-topbar] { gap: var(--ui-space-2); padding: 0 var(--ui-space-2); }
+            [ui-app-brand] { flex: 1; }
+            [ui-app-topbar-center] { flex: none; }
+            [ui-app-topbar-center] [ui-command-trigger] { width: 2.25rem; justify-content: center; padding: 0; }
+            [ui-app-topbar-center] [ui-command-trigger] > span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+            [ui-app-topbar-center] [ui-command-trigger] > :not(svg, span) { display: none; }
         }
     }
 }

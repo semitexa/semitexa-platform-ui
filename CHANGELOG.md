@@ -11,6 +11,8 @@ next release tag. This file is machine-read by `update:changelog` and the OS
 - A dashboard widget may say at each draw whether it is for this visitor (`UiWidgetForVisitorInterface`): one of an application the site turned off, for example. A widget that says no, or cannot say, is left out as one without its permission is: no card, nothing computed, nothing watched.
 
 ### Fixed
+- The app shell on a phone: the button that opens the navigation has its size again. A top bar short of room took it from the button, down to
+  nothing, and the search box lay over the name and the controls beside it. The search box is only its icon there, and the name is cut short.
 - A grid writes its dates in the language of the page, as the calendar does, and not in the browser's own. Both write them as
   the visitor's browser does where it speaks that language too: `31 May 2026` for `en-GB` on a page in English.
 - A table's own action above its rows looks like a button, as the same action does in a row: it was drawn as plain text. The label of a from–to filter stands as far from its inputs as the labels beside it.
