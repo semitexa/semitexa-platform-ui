@@ -6,6 +6,7 @@ namespace Semitexa\PlatformUi\Application\Service\Submit;
 
 use Semitexa\Core\Attribute\SatisfiesServiceContract;
 use Semitexa\PlatformUi\Application\Service\Event\UiInstanceIdGenerator;
+use Semitexa\PlatformUi\Application\Service\I18n\UiWords;
 use Semitexa\PlatformUi\Domain\Exception\UiFormSubmitSecurityPolicyException;
 use Semitexa\PlatformUi\Domain\Model\Event\UiFormSubmitSecurityContext;
 
@@ -114,7 +115,7 @@ final class CacheBackedUiFormSubmitSecurityPolicy implements UiFormSubmitSecurit
         // discloses which arm failed (missing / expired / wrong /
         // already consumed).
         return new UiFormSubmitSecurityPolicyException(
-            message: 'Submit security check failed. Please reload the form and try again.',
+            message: UiWords::say('form.security', 'Submit security check failed. Please reload the form and try again.'),
             reasonCode: 'csrf_verification_failed',
         );
     }

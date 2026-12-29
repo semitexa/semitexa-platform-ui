@@ -7,6 +7,7 @@ namespace Semitexa\PlatformUi\Application\Service\Twig;
 use Semitexa\PlatformUi\Application\Service\Collaboration\CollabManifestBuilder;
 use Semitexa\PlatformUi\Application\Service\Collaboration\FormCollabSaveNotices;
 use Semitexa\PlatformUi\Application\Service\Component\UiComponentRegistry;
+use Semitexa\PlatformUi\Application\Service\I18n\UiWords;
 use Semitexa\PlatformUi\Application\Service\Icon\IconRegistry;
 use Semitexa\PlatformUi\Application\Service\Component\UiPartPropResolver;
 use Semitexa\Ssr\Application\Service\UiEvent\UiSseSessionState;
@@ -327,6 +328,8 @@ final class PlatformUiTwigExtension
                         $component['name'],
                     ));
                 }
+
+                UiWords::giveToPage();
 
                 // When the page has opted in to the canonical SSE
                 // patch stream by calling `ui_page_sse_session()` /

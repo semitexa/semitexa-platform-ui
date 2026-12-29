@@ -50,9 +50,11 @@
  #                            area's bottom.
  #   showStatus             — render the form-status target (default true).
  #   statusInitialMessage   — text inside form-status before any
- #                            interaction (default "No fields validated yet.").
+ #                            interaction (default "No fields validated yet.",
+ #                            in the language of the page).
  #   showSubmit             — render the submit button (default false).
- #   submitText             — label for the submit button (default "Submit").
+ #   submitText             — label for the submit button (default "Submit",
+ #                            in the language of the page).
 #   submitTone             — the button's tone (default "brand"; "danger"
 #                            for a form that deletes).
  #   busy                   — render as a submit in flight: aria-busy on the
@@ -125,11 +127,21 @@
     {%- set _ui_submit_cfg = _ui_submit_cfg|merge({'s': _ui_submit_csrf}) -%}
 {%- endif -%}
 {%- set _ui_event_config = _ui_submit_cfg is empty ? {} : {'form.submit': _ui_submit_cfg} -%}
+{#- What the runtime says of the form by itself, in the language of the page; a word with no
+    translation is left out, and the runtime says it in English. #}
+{%- set _ui_form_words = {} -%}
+{%- for _word in ['pending', 'one_invalid', 'many_invalid', 'one_valid', 'all_valid', 'submit'] -%}
+    {%- set _said = trans('platform-ui.form.' ~ _word) -%}
+    {%- if _said != 'platform-ui.form.' ~ _word -%}{%- set _ui_form_words = _ui_form_words|merge({(_word): _said}) -%}{%- endif -%}
+{%- endfor -%}
+{%- set _ui_submit_text = submitText|default('Submit') -%}
+{%- if _ui_submit_text == 'Submit' -%}{%- set _ui_submit_text = _ui_form_words.submit|default('Submit') -%}{%- endif -%}
 {{- asset_require('platform-ui:js:form-runtime') }}{{ asset_require('platform-ui:css:zones') }}{{ asset_require('platform-ui:css:form') -}}
 <div
     data-ui-component="platform.form"
     data-ui-component-instance-id="{{ _ui_instance }}"
     data-ui-form-aggregate="1"
+    data-ui-form-words="{{ _ui_form_words|filter((_said, _word) => _word != 'submit')|json_encode }}"
     ui-zones="{{ main|default(false) ? 'main' : 'alone' }}"
     ui-component="form"
     sx-layout="stack"
@@ -165,13 +177,13 @@
                 role="status"
                 ui-text="muted"
                 style="min-height:1.4em;display:block;font-size:0.875rem;"
-            >{{ statusInitialMessage ?? 'No fields validated yet.' }}</div>
+            >{{ statusInitialMessage ?? _ui_form_words.pending|default('No fields validated yet.') }}</div>
         {% endif %}
 
         {% if showSubmit ?? false %}
             <div ui-zone="bottom" sx-layout="cluster" sx-gap="3" sx-justify="end" data-ui-form-submit-row>
                 {{ primitive('button', {
-                    text: submitText|default('Submit'),
+                    text: _ui_submit_text,
                     type: 'submit',
                     tone: submitTone|default('brand'),
                     variant: 'solid',

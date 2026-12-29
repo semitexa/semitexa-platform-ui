@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Semitexa\PlatformUi\Application\Service\Validation\Rule;
 
+use Semitexa\PlatformUi\Application\Service\I18n\UiWords;
 use Semitexa\PlatformUi\Application\Service\Validation\UiFieldValidationContext;
 use Semitexa\PlatformUi\Application\Service\Validation\UiFieldValidationRuleInterface;
 use Semitexa\PlatformUi\Domain\Model\Event\UiFieldValidationResult;
@@ -23,6 +24,6 @@ final class MinRule implements UiFieldValidationRuleInterface
             return null;
         }
 
-        return UiFieldValidationResult::invalid(sprintf('Please enter %s or more.', $this->min));
+        return UiFieldValidationResult::invalid(UiWords::say('check.min', 'Please enter {min} or more.', ['min' => $this->min]));
     }
 }

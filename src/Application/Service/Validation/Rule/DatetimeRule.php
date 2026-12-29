@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Semitexa\PlatformUi\Application\Service\Validation\Rule;
 
+use Semitexa\PlatformUi\Application\Service\I18n\UiWords;
 use Semitexa\PlatformUi\Application\Service\Validation\UiFieldValidationContext;
 use Semitexa\PlatformUi\Application\Service\Validation\UiFieldValidationRuleInterface;
 use Semitexa\PlatformUi\Domain\Model\Event\UiFieldValidationResult;
@@ -24,7 +25,7 @@ final class DatetimeRule implements UiFieldValidationRuleInterface
             return null;
         }
 
-        return UiFieldValidationResult::invalid('Please enter a valid date and time.');
+        return UiFieldValidationResult::invalid(UiWords::say('check.datetime', 'Please enter a valid date and time.'));
     }
 
     public static function isDatetime(string $text): bool

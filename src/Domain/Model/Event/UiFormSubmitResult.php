@@ -73,6 +73,12 @@ final readonly class UiFormSubmitResult
         );
     }
 
+    /** The same outcome, said in other words: the message made here is English. */
+    public function saying(string $message): self
+    {
+        return new self($this->valid, $this->totalCount, $this->validCount, $this->invalidCount, $this->fields, $message);
+    }
+
     /**
      * Render the summary as the two patches the form-status target
      * and the form root accept.

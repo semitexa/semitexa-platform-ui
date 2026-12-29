@@ -428,6 +428,13 @@ final class EventRuntimeKissRetryAfterRefusalTest extends TestCase
             'once, at the end',
         );
 
+        $seen = $this->pageSees([...$steps, ['elapse' => 900000]], null, 'drain', words: ['stopped' => 'Сторінка перестала оновлюватися.']);
+        self::assertSame(
+            ['Сторінка перестала оновлюватися.'],
+            array_values(array_filter(array_column($seen['heard'], 'message'))),
+            'in the words the page gives',
+        );
+
         $seen = $this->pageSees([...$steps, ['dispatched' => true], ['refuse' => true]], null, 'drain');
         self::assertCount(6, $seen['streams'], 'the next answer opens one all the same');
         self::assertSame([500], $seen['pendingTimeouts'], 'and waits as the first one did');
@@ -545,9 +552,10 @@ final class EventRuntimeKissRetryAfterRefusalTest extends TestCase
 
     /**
      * @param list<array<string, mixed>> $steps
+     * @param array<string, string> $words what the page gives its scripts in its language
      * @return array{streams: list<array{kiss: bool, live: bool, deferred: bool, closed: bool}>, languages: list<?string>, places: list<?string>, feeds: array<string, list<list<mixed>>>, rows: array<string, list<list<string>>>, hugs: list<array{op: string, feed: string, id: string}>, heard: list<array{type: string, retrying: ?bool, attempts: ?int, retryInMs: ?int, message: ?string}>, pendingTimeouts: list<int>}
      */
-    private function pageSees(array $steps, ?string $deferredRequestId = null, string $mode = 'live', ?string $locale = null): array
+    private function pageSees(array $steps, ?string $deferredRequestId = null, string $mode = 'live', ?string $locale = null, array $words = []): array
     {
         // No skip: node is part of the image the framework runs in.
         $node = trim((string) @shell_exec('command -v node 2>/dev/null'));
@@ -555,7 +563,7 @@ final class EventRuntimeKissRetryAfterRefusalTest extends TestCase
 
         $process = proc_open([$node, self::HARNESS], [0 => ['pipe', 'r'], 1 => ['pipe', 'w'], 2 => ['pipe', 'w']], $pipes);
         self::assertIsResource($process, 'could not start node');
-        fwrite($pipes[0], json_encode(['runtime' => self::RUNTIME, 'steps' => $steps] + ($deferredRequestId !== null ? ['deferred' => $deferredRequestId] : []) + ($locale !== null ? ['locale' => $locale] : []) + ['mode' => $mode], \JSON_THROW_ON_ERROR));
+        fwrite($pipes[0], json_encode(['runtime' => self::RUNTIME, 'core' => dirname(self::RUNTIME) . '/ui-core.js', 'steps' => $steps] + ($words !== [] ? ['words' => $words] : []) + ($deferredRequestId !== null ? ['deferred' => $deferredRequestId] : []) + ($locale !== null ? ['locale' => $locale] : []) + ['mode' => $mode], \JSON_THROW_ON_ERROR));
         fclose($pipes[0]);
         $stdout = (string) stream_get_contents($pipes[1]);
         $stderr = (string) stream_get_contents($pipes[2]);

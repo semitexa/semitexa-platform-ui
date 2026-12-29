@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Semitexa\PlatformUi\Application\Service\Validation\Rule;
 
+use Semitexa\PlatformUi\Application\Service\I18n\UiWords;
 use Semitexa\PlatformUi\Application\Service\Validation\UiFieldValidationContext;
 use Semitexa\PlatformUi\Application\Service\Validation\UiFieldValidationRuleInterface;
 use Semitexa\PlatformUi\Domain\Model\Event\UiFieldValidationResult;
@@ -33,12 +34,12 @@ final class NumberRule implements UiFieldValidationRuleInterface
             return null;
         }
         if (preg_match('/\A-?\d{1,18}(?:\.(\d{1,12}))?\z/', $text, $m) !== 1) {
-            return UiFieldValidationResult::invalid('Please enter a number.');
+            return UiFieldValidationResult::invalid(UiWords::say('check.number', 'Please enter a number.'));
         }
         if ($this->scale !== null && strlen($m[1] ?? '') > $this->scale) {
             return UiFieldValidationResult::invalid($this->scale === 0
-                ? 'Please enter a whole number.'
-                : sprintf('Please use at most %d digit(s) after the point.', $this->scale));
+                ? UiWords::say('check.integer', 'Please enter a whole number.')
+                : UiWords::say('check.number_scale', 'Please use at most {count} digit(s) after the point.', ['count' => $this->scale]));
         }
 
         return null;

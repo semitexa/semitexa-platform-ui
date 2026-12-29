@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Semitexa\PlatformUi\Application\Service\Validation\Rule;
 
+use Semitexa\PlatformUi\Application\Service\I18n\UiWords;
 use Semitexa\PlatformUi\Application\Service\Validation\UiFieldValidationContext;
 use Semitexa\PlatformUi\Application\Service\Validation\UiFieldValidationRuleInterface;
 use Semitexa\PlatformUi\Domain\Model\Event\UiFieldValidationResult;
@@ -92,7 +93,7 @@ final class SameAsFieldRule implements UiFieldValidationRuleInterface
             // sibling. UX-friendly diagnostic that doesn't leak the
             // sibling field name to the user — the message is generic
             // by design.
-            return UiFieldValidationResult::invalid(self::MISSING_SIBLING_MESSAGE);
+            return UiFieldValidationResult::invalid(UiWords::say('check.same_missing', self::MISSING_SIBLING_MESSAGE));
         }
 
         $siblingString = self::scalarTrim($sibling);
@@ -104,7 +105,9 @@ final class SameAsFieldRule implements UiFieldValidationRuleInterface
             return null;
         }
 
-        return UiFieldValidationResult::invalid($this->mismatchMessage);
+        return UiFieldValidationResult::invalid(
+            $this->mismatchMessage === self::DEFAULT_MISMATCH_MESSAGE ? UiWords::say('check.same', $this->mismatchMessage) : $this->mismatchMessage,
+        );
     }
 
     private static function scalarTrim(mixed $value): string

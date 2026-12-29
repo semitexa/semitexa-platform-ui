@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Semitexa\PlatformUi\Application\Service\Validation;
 
+use Semitexa\PlatformUi\Application\Service\I18n\UiWords;
 use Semitexa\PlatformUi\Domain\Model\Event\UiFieldValidationResult;
 
 /**
@@ -19,8 +20,9 @@ use Semitexa\PlatformUi\Domain\Model\Event\UiFieldValidationResult;
  *   - With zero rules → returns valid() with no message (silent pass).
  *   - With ≥ 1 rule → runs in order; the first non-null return short-
  *     circuits as the failure result.
- *   - All rules return null → returns valid('Looks good.') by default;
- *     callers can override the success message.
+ *   - All rules return null → returns valid('Looks good.') by default,
+ *     said in the language of the page; callers can override the success
+ *     message.
  */
 final class UiFieldValidator
 {
@@ -47,6 +49,8 @@ final class UiFieldValidator
                 return is_string($own) && !$result->isValid() ? UiFieldValidationResult::invalid($own) : $result;
             }
         }
-        return UiFieldValidationResult::valid($successMessage);
+        return UiFieldValidationResult::valid(
+            $successMessage === self::DEFAULT_SUCCESS_MESSAGE ? UiWords::say('check.good', $successMessage) : $successMessage,
+        );
     }
 }
