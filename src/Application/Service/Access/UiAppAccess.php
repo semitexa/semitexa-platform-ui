@@ -53,37 +53,41 @@ final class UiAppAccess
     /** @param class-string $class */
     public static function refuses(string $class): bool
     {
-        $says = self::whichSays($class);
-        if ($says === null) {
-            return false;
-        }
         try {
-            $app = CurrentAppAccess::catalog()->appOf($says);
+            $names = self::whichNamesAnApp($class);
+            $app = $names === null ? null : CurrentAppAccess::catalog()->appOf($names);
             if ($app === null) {
-                return false; // #[PartOfApp(null)]
+                return false;
             }
             $apps = self::$apps ?? throw new \LogicException('platform-ui has not started in this process.');
 
             return $apps()->decide($app, UiPermissions::visitor()) === AppAccessDecision::Refused;
         } catch (\Throwable $e) {
-            StaticLoggerBridge::error('platform-ui', 'Nobody can say whose app this is or whether it is open; it is refused', ['class' => $class, 'error' => $e::class . ': ' . $e->getMessage()]);
+            try {
+                StaticLoggerBridge::error('platform-ui', 'Nobody can say whose app this is or whether it is open; it is refused', ['class' => $class, 'error' => $e::class . ': ' . $e->getMessage()]);
+            } catch (\Throwable) { // A failing log must not change the answer.
+            }
 
             return true;
         }
     }
 
     /**
-     * The class that says which app $class is part of: itself or the nearest parent, since an attribute
-     * is not inherited. Null for most, and then no catalog of apps has to be read.
+     * The class that names the app $class is part of: itself or the nearest parent, since an attribute
+     * is not inherited. Null for one that says nothing or #[PartOfApp(null)]: the catalog of apps, which
+     * may fail, is not asked about it.
      *
      * @param class-string $class
      * @return class-string|null
      */
-    private static function whichSays(string $class): ?string
+    private static function whichNamesAnApp(string $class): ?string
     {
         for ($of = new \ReflectionClass($class); $of !== false; $of = $of->getParentClass()) {
-            if ($of->getAttributes(PartOfApp::class) !== [] || $of->getAttributes(AsApp::class) !== []) {
+            if ($of->getAttributes(AsApp::class) !== []) {
                 return $of->getName();
+            }
+            foreach ($of->getAttributes(PartOfApp::class) as $part) {
+                return $part->newInstance()->app === null ? null : $of->getName();
             }
         }
 

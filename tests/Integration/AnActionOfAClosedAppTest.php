@@ -9,6 +9,9 @@ use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
 use Psr\Container\ContainerInterface;
 use Semitexa\Core\Auth\AuthenticatableInterface;
+use Semitexa\Core\Discovery\ClassDiscovery;
+use Semitexa\Core\Log\LoggerInterface;
+use Semitexa\Core\Log\StaticLoggerBridge;
 use Semitexa\Core\Tool\AppAccessInterface;
 use Semitexa\Core\Tool\AppAccessSubject;
 use Semitexa\Core\Tool\AppAccessSubjectSourceInterface;
@@ -78,6 +81,7 @@ final class AnActionOfAClosedAppTest extends TestCase implements AppAccessInterf
         $this->secretBefore = getenv('APP_SECRET');
         putenv('APP_SECRET=platform-ui-closed-app-test');
         $this->kept = KeptStatics::of(
+            StaticLoggerBridge::class,
             CurrentAppAccess::class,
             UiAppAccess::class,
             UiPermissions::class,
@@ -122,7 +126,11 @@ final class AnActionOfAClosedAppTest extends TestCase implements AppAccessInterf
         self::assertSame($runs ? 'Written.' : 'This application is not open to you here.', $answer->patches[0]->value, 'the form says it where it says everything');
         self::assertSame($runs ? 'valid' : 'invalid', $answer->patches[1]->value);
         $action = $answer->debug['action'] ?? null;
-        self::assertSame($runs ? null : 'app_closed', is_array($action) ? $action['detail'] ?? null : null);
+        self::assertIsArray($action);
+        self::assertSame(
+            $runs ? ['name' => 'closed-app.form', 'accepted' => true] : ['name' => 'closed-app.form', 'invoked' => false, 'detail' => 'app_closed'],
+            array_filter(['name' => $action['name'] ?? null, 'accepted' => $action['accepted'] ?? null, 'invoked' => $action['invoked'] ?? null, 'detail' => $action['detail'] ?? null], static fn (mixed $said): bool => $said !== null),
+        );
     }
 
     #[Test]
@@ -258,6 +266,36 @@ final class AnActionOfAClosedAppTest extends TestCase implements AppAccessInterf
         self::assertFalse(UiAppAccess::refuses(NoAppFormFixture::class));
     }
 
+    /** The log names the class; one that cannot be written to does not turn the refusal into an error. */
+    #[Test]
+    public function the_refusal_is_logged_and_does_not_hang_on_the_log(): void
+    {
+        $logger = $this->createMock(LoggerInterface::class);
+        $logger->expects(self::once())->method('error')
+            ->with(self::anything(), self::callback(static fn (array $context): bool => $context['class'] === LostAppFormFixture::class && is_string($context['error']) && str_contains($context['error'], 'which is no app')))
+            ->willThrowException(new \RuntimeException('the disk is full'));
+        StaticLoggerBridge::set($logger);
+
+        self::assertTrue(UiAppAccess::refuses(LostAppFormFixture::class));
+    }
+
+    /** A catalog that cannot be read closes what names an app, and nothing else. */
+    #[Test]
+    public function an_action_that_says_it_is_of_no_app_does_not_wait_for_the_catalog(): void
+    {
+        CurrentAppAccess::useCatalog(new AppCatalog(new class extends ClassDiscovery {
+            public function findClassesWithAttribute(string $attributeClass): array
+            {
+                throw new \RuntimeException('no class map');
+            }
+        }));
+
+        self::assertTrue(UiAppAccess::refuses(AppFormFixture::class));
+        self::assertFalse(UiAppAccess::refuses(SaysNoAppFormFixture::class));
+        self::assertFalse(UiAppAccess::refuses(FreedSubclassFormFixture::class));
+        self::assertTrue(UiAppAccess::refuses(UnreadableFormFixture::class), 'its #[PartOfApp] says nothing at all');
+    }
+
     public function siteState(string $app, string $tenantId): ?AppSiteState
     {
         return $app === 'Closed' ? $this->state : null;
@@ -337,6 +375,11 @@ final class SaysNoAppFormFixture implements UiFormSubmitActionInterface
 
         return UiFormSubmitActionResult::accepted('Written.');
     }
+}
+
+#[PartOfApp] // @phpstan-ignore arguments.count
+final class UnreadableFormFixture
+{
 }
 
 #[PartOfApp(NoAppFormFixture::class)]
