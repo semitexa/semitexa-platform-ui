@@ -80,6 +80,69 @@ test('an uploaded file is still there after its field is drawn again, and is sen
     await expect(form.locator('[data-ui-patch-target="form-status"]')).toHaveText(`Saved me.png (${PNG.length} bytes, image/png, stored as .png).`);
 });
 
+/** What the component's template has in the place of its upload by now: another field. The drawing comes over the page's stream. */
+const drawnAs = (page: Page, is: string, name: string) => page.evaluate((now) => {
+    const html = Object.getOwnPropertyDescriptor(Element.prototype, 'innerHTML')!;
+    Object.defineProperty(HTMLTemplateElement.prototype, 'innerHTML', { ...html, set(value: string) {
+        html.set!.call(this, value);
+        const root = (this as HTMLTemplateElement).content.querySelector('[data-ui-upload-root]');
+        root?.setAttribute('data-ui-upload-root', now.is);
+        root?.querySelector('[data-ui-part="input"]')?.setAttribute('name', now.name);
+    } });
+}, { is, name });
+
+for (const { what, was, is, name, kept } of [
+    { what: 'the same field, of an instance made anew at every drawing', was: 'uci_00000000000000aa', is: 'uci_00000000000000bb', name: 'avatar', kept: true },
+    { what: 'a field of another component', was: 'uci_photo_of_ann', is: 'uci_photo_of_bob', name: 'avatar', kept: false },
+    { what: 'a field of another name', was: 'uci_00000000000000aa', is: 'uci_00000000000000bb', name: 'cover', kept: false },
+]) {
+    test(`${what} is drawn where a file was chosen: the file ${kept ? 'stays' : 'is not its own'}`, async ({ page }) => {
+        await page.goto(FORMS, { waitUntil: 'networkidle' });
+        const field = part(page.locator('[data-test="upload-form"]'), 'avatar');
+        await field.locator('[data-ui-upload-root]').evaluate((root, id) => root.setAttribute('data-ui-upload-root', id), was);
+        await drawnAs(page, is, name);
+        const sent = await fiveMinutesLater(page);
+
+        await field.locator('input[type="file"]').setInputFiles({ name: 'me.png', mimeType: 'image/png', buffer: PNG });
+        await expect.poll(() => events(sent)).toContain('platform.field.change');
+
+        await expect(field.locator('[data-ui-upload-root]')).toHaveAttribute('data-ui-upload-root', kept ? was : is);
+        await expect(field.locator('[data-ui-part="input"]')).toHaveAttribute('name', name);
+        await expect(field.locator('[data-ui-part="input"]')).toHaveValue(kept ? /^sc1\./ : '');
+        await expect(field.locator('[data-ui-upload-status]')).toHaveText(kept ? 'me.png' : '');
+        expect(await field.locator('input[type="file"]').evaluate((input: HTMLInputElement) => input.files!.length)).toBe(kept ? 1 : 0);
+    });
+}
+
+test('an upload on its way to a field that is no more ends with it, and what waited for it goes on', async ({ page }) => {
+    await page.goto(FORMS, { waitUntil: 'networkidle' });
+    const field = part(page.locator('[data-test="upload-form"]'), 'avatar');
+    await drawnAs(page, 'uci_photo_of_bob', 'avatar');
+    const sent = await fiveMinutesLater(page);
+    let letGo = () => {};
+    const held = new Promise<void>((resolve) => { letGo = resolve; });
+    await page.route('**/__semitexa_hug', async (route) => {
+        if ((route.request().headers()['content-type'] ?? '').startsWith('multipart/')) await held;
+        await route.fallback().catch(() => {}); // the page gave it up
+    });
+    await page.evaluate(() => {
+        (window as any).ended = 0;
+        document.addEventListener('ui-upload:end', () => { (window as any).ended++; });
+    });
+
+    await field.locator('input[type="file"]').setInputFiles({ name: 'me.png', mimeType: 'image/png', buffer: PNG });
+    await expect(field.locator('[data-ui-uploading]')).toHaveCount(1);
+    await field.locator('[data-ui-part="input"]').dispatchEvent('change');
+    await expect.poll(() => events(sent)).toContain('platform.field.change');
+
+    await expect(field.locator('[data-ui-uploading]')).toHaveCount(0);
+    expect(await page.evaluate(() => (window as any).ended)).toBe(1);
+    letGo();
+    await page.waitForTimeout(500);
+    await expect(field.locator('[data-ui-part="input"]')).toHaveValue('');
+    expect(await page.evaluate(() => (window as any).ended)).toBe(1);
+});
+
 test('a field the server draws anew of its own accord is as the server says, without the file', async ({ page }) => {
     await page.goto(FORMS, { waitUntil: 'networkidle' });
     const field = part(page.locator('[data-test="upload-form"]'), 'avatar');

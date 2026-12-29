@@ -970,6 +970,19 @@ final class FieldComponentRenderTest extends TestCase
     }
 
     #[Test]
+    public function an_upload_names_the_field_it_belongs_to(): void
+    {
+        $this->registerControlPrimitives();
+
+        $named = $this->renderField(['label' => 'Photo', 'name' => 'photo', 'control' => 'file', 'instanceId' => 'uci_photo_of_ann']);
+        self::assertStringContainsString(' data-ui-upload-root="uci_photo_of_ann">', $named);
+
+        $made = $this->renderField(['label' => 'Photo', 'name' => 'photo', 'control' => 'file']);
+        self::assertSame(1, preg_match('/ data-ui-component-instance-id="(uci_[0-9a-f]{16})"/', $made, $instance));
+        self::assertStringContainsString(' data-ui-upload-root="' . $instance[1] . '">', $made);
+    }
+
+    #[Test]
     public function a_switch_or_checkbox_field_shows_its_label_once(): void
     {
         $this->registerControlPrimitives();

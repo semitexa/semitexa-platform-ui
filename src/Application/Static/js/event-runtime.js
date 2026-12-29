@@ -1739,8 +1739,19 @@ import { withCsrf, mount, envelope, hug, wordsOf } from 'platform-ui/core';
         }
         // An upload is the visitor's as well: its ticket, the name of its file,
         // one on its way. Only the context to send the next one with is new.
+        // Another field in its place takes none of it: the server gives a
+        // ticket to the field it was made for.
         if (morphKeepsValues && from.hasAttribute('data-ui-upload-root') && to.hasAttribute('data-ui-upload-root')) {
-            syncAttributes(from.querySelector('input[type="file"]'), to.querySelector('input[type="file"]'));
+            if (isSameUpload(from, to)) {
+                syncAttributes(from.querySelector('input[type="file"]'), to.querySelector('input[type="file"]'));
+                return;
+            }
+            // Whole: with the file input goes the upload that was on its way,
+            // and a submit that waited for it goes on.
+            from.replaceWith(to.cloneNode(true));
+            if (from.hasAttribute('data-ui-uploading')) {
+                setTimeout(function () { document.dispatchEvent(new CustomEvent('ui-upload:end')); }, 0);
+            }
             return;
         }
         syncAttributes(from, to);
@@ -1749,6 +1760,20 @@ import { withCsrf, mount, envelope, hug, wordsOf } from 'platform-ui/core';
             if (from.nodeName === 'INPUT' && from.checked !== to.checked) from.checked = to.checked;
         }
         morphChildren(from, to);
+    }
+
+    /**
+     * The upload field of the same name and the same component. An instance
+     * the template did not name is made anew at every drawing: there the name
+     * alone says it.
+     */
+    function isSameUpload(from, to) {
+        var made = /^uci_[0-9a-f]{16}$/;
+        var was = from.getAttribute('data-ui-upload-root');
+        var is = to.getAttribute('data-ui-upload-root');
+        if (was !== is && !(made.test(was) && made.test(is))) return false;
+
+        return from.querySelector('[data-ui-part="input"]').name === to.querySelector('[data-ui-part="input"]').name;
     }
 
     // State the browser owns, not the server HTML: whether a <dialog> or
