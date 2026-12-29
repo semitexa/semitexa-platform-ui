@@ -24,7 +24,7 @@ final class DatetimeRule implements UiFieldValidationRuleInterface
             return null;
         }
 
-        return UiFieldValidationResult::invalid('Please enter a valid date and time.');
+        return UiFieldValidationResult::invalidSaying('check.datetime', 'Please enter a valid date and time.');
     }
 
     public static function isDatetime(string $text): bool

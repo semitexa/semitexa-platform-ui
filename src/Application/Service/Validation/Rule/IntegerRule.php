@@ -23,6 +23,6 @@ final class IntegerRule implements UiFieldValidationRuleInterface
             return null;
         }
 
-        return UiFieldValidationResult::invalid('Please enter a whole number.');
+        return UiFieldValidationResult::invalidSaying('check.integer', 'Please enter a whole number.');
     }
 }

@@ -58,10 +58,14 @@ final class SameAsFieldRule implements UiFieldValidationRuleInterface
     /** Pinned at registry-resolve time; pinned again here as defence in depth. */
     private const SAFE_IDENTIFIER = '/\A[A-Za-z_][A-Za-z0-9_-]*\z/';
 
+    /** Whoever gave the message means these very words, the default ones too. */
+    private readonly bool $messageGiven;
+
     public function __construct(
         private readonly string $siblingFieldName,
         private readonly string $mismatchMessage = self::DEFAULT_MISMATCH_MESSAGE,
     ) {
+        $this->messageGiven = func_num_args() > 1;
         if (preg_match(self::SAFE_IDENTIFIER, $this->siblingFieldName) !== 1) {
             throw new \InvalidArgumentException(
                 'SameAsFieldRule requires a safe identifier as its first parameter.',
@@ -92,7 +96,7 @@ final class SameAsFieldRule implements UiFieldValidationRuleInterface
             // sibling. UX-friendly diagnostic that doesn't leak the
             // sibling field name to the user — the message is generic
             // by design.
-            return UiFieldValidationResult::invalid(self::MISSING_SIBLING_MESSAGE);
+            return UiFieldValidationResult::invalidSaying('check.same_missing', self::MISSING_SIBLING_MESSAGE);
         }
 
         $siblingString = self::scalarTrim($sibling);
@@ -104,7 +108,9 @@ final class SameAsFieldRule implements UiFieldValidationRuleInterface
             return null;
         }
 
-        return UiFieldValidationResult::invalid($this->mismatchMessage);
+        return $this->messageGiven
+            ? UiFieldValidationResult::invalid($this->mismatchMessage)
+            : UiFieldValidationResult::invalidSaying('check.same', $this->mismatchMessage);
     }
 
     private static function scalarTrim(mixed $value): string

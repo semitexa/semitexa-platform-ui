@@ -37,10 +37,7 @@ final class MinLengthRule implements UiFieldValidationRuleInterface
             return null;
         }
         if (mb_strlen($trimmed) < $this->min) {
-            return UiFieldValidationResult::invalid(sprintf(
-                'Please enter at least %d characters.',
-                $this->min,
-            ));
+            return UiFieldValidationResult::invalidSaying('check.min_length', 'Please enter at least {count} characters.', ['count' => $this->min]);
         }
         return null;
     }

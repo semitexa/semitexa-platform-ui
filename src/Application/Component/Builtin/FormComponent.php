@@ -6,6 +6,7 @@ namespace Semitexa\PlatformUi\Application\Component\Builtin;
 
 use Semitexa\PlatformUi\Application\Service\Validation\UiFieldValue;
 
+use Semitexa\PlatformUi\Application\Service\I18n\UiWords;
 use Semitexa\PlatformUi\Application\Service\Primitive\Builtin\FormRootPrimitive;
 use Semitexa\PlatformUi\Application\Service\Submit\UiFormSubmitActionAuthorizer;
 use Semitexa\PlatformUi\Application\Service\Submit\UiFormSubmitActionInterface;
@@ -98,9 +99,9 @@ use Semitexa\Ssr\Attribute\AsComponent;
         new UiProp('ariaLabel', nullable: true, description: 'Accessible name when there is no visible title.'),
         new UiProp('main', UiPropType::Boolean, default: false, description: 'The form a page or a window is about, beside other content: its buttons stay at the bottom of the area it stands in.'),
         new UiProp('showStatus', UiPropType::Boolean, default: true, description: 'Render the live form-status line.'),
-        new UiProp('statusInitialMessage', nullable: true, description: 'Status text before any interaction (default "No fields validated yet.").'),
+        new UiProp('statusInitialMessage', nullable: true, description: 'Status text before any interaction (default "No fields validated yet.", in the language of the page).'),
         new UiProp('showSubmit', UiPropType::Boolean, default: false),
-        new UiProp('submitText', default: 'Submit'),
+        new UiProp('submitText', nullable: true, description: 'Label of the submit button (default "Submit", in the language of the page).'),
         new UiProp('submitTone', default: 'brand', values: ['neutral', 'brand', 'info', 'success', 'warning', 'danger'], description: 'danger for a form that deletes.'),
         new UiProp('busy', UiPropType::Boolean, default: false, description: 'Render as a submit in flight: aria-busy and a loading button.'),
         new UiProp('autoFields', UiPropType::Boolean, default: false, description: 'Sign the fields rendered in the content slot as the submit definition.'),
@@ -158,7 +159,7 @@ final class FormComponent implements UsesUiFieldRuleRegistry
             // a friendly summary so the demo round-trips, but pin
             // the no-config case in debug so misconfigurations
             // surface during dev rather than silently passing.
-            $emptyResult = UiFormSubmitResult::fromFieldResults([]);
+            $emptyResult = self::summaryOf([]);
             return UiInteractionResult::patch(
                 patches: $emptyResult->toPatches($event->instanceId),
                 debug: [
@@ -224,7 +225,7 @@ final class FormComponent implements UsesUiFieldRuleRegistry
 
         $summary = $config->isEmpty()
             ? UiFormSubmitResult::nothingToValidate()
-            : UiFormSubmitResult::fromFieldResults($perField);
+            : self::summaryOf($perField);
 
         // Patch order: per-field patches FIRST. Form-level patches
         // come next — either the validation summary's two patches OR
@@ -520,5 +521,26 @@ final class FormComponent implements UsesUiFieldRuleRegistry
             return null;
         }
         return $sub;
+    }
+
+    /**
+     * What the checks of the fields came to, said in the language of the page.
+     *
+     * @param list<array{name: string, state: string, message: ?string}> $perField
+     */
+    private static function summaryOf(array $perField): UiFormSubmitResult
+    {
+        $summary = UiFormSubmitResult::fromFieldResults($perField);
+
+        return $summary->saying(UiWords::say(
+            match (true) {
+                $summary->totalCount === 0 => 'form.empty',
+                $summary->invalidCount === 0 => 'form.accepted',
+                $summary->invalidCount === 1 => 'form.one_invalid',
+                default => 'form.many_invalid',
+            },
+            $summary->message,
+            ['count' => $summary->invalidCount],
+        ));
     }
 }

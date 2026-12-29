@@ -23,6 +23,6 @@ final class MaxRule implements UiFieldValidationRuleInterface
             return null;
         }
 
-        return UiFieldValidationResult::invalid(sprintf('Please enter %s or less.', $this->max));
+        return UiFieldValidationResult::invalidSaying('check.max', 'Please enter {max} or less.', ['max' => $this->max]);
     }
 }

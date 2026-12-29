@@ -49,7 +49,7 @@
 // ('platform-ui/core' -> fingerprinted URL); the import graph guarantees
 // the core is initialized before this executes. This file itself is
 // importable as 'platform-ui/events' (named exports appended at the end).
-import { withCsrf, mount, envelope, hug } from 'platform-ui/core';
+import { withCsrf, mount, envelope, hug, wordsOf } from 'platform-ui/core';
 
 (function () {
     'use strict';
@@ -923,17 +923,23 @@ import { withCsrf, mount, envelope, hug } from 'platform-ui/core';
         return undo;
     }
 
+    /** What the page gives in its own language of what is said here (UiWords::PAGE): read when it is said, for a soft navigation brings another page's. */
+    function pageWord(key, english) {
+        return wordsOf(document.querySelector('meta[name="semitexa-ui-words"]'), 'content')(key, english);
+    }
+
     /** The server refused or could not be reached: every prediction undone, and said so. */
     function rollBackOptimistic(undo, captured) {
         if (undo.length === 0) return;
         for (var u = undo.length - 1; u >= 0; u--) {
             try { undo[u](); } catch (e) { /* a morphed-away element */ }
         }
+        var message = pageWord('not_done', 'That did not go through. Nothing was changed.');
         var toast = window.SemitexaUi && window.SemitexaUi.toast;
         if (typeof toast === 'function') {
-            toast('That did not go through. Nothing was changed.', { status: TOAST_STATUS.error || 'danger' });
+            toast(message, { status: TOAST_STATUS.error || 'danger' });
         } else {
-            emitTransportEvent('semitexa:ui-toast', { message: 'That did not go through. Nothing was changed.', level: 'error' });
+            emitTransportEvent('semitexa:ui-toast', { message: message, level: 'error' });
         }
         emitTransportEvent('semitexa:ui-optimistic:rolled-back', { captured: captured });
     }
@@ -1327,10 +1333,10 @@ import { withCsrf, mount, envelope, hug } from 'platform-ui/core';
         notice.className = 'ui-stale-notice';
         notice.setAttribute('role', 'status');
         notice.setAttribute('data-ui-stale-notice', '');
-        notice.appendChild(document.createTextNode('This part of the page is out of date. '));
+        notice.appendChild(document.createTextNode(pageWord('stale', 'This part of the page is out of date.') + ' '));
         var reload = document.createElement('button');
         reload.type = 'button';
-        reload.textContent = 'Reload';
+        reload.textContent = pageWord('reload', 'Reload');
         reload.addEventListener('click', function () { window.location.reload(); });
         notice.appendChild(reload);
         if (NOTICE_UNSAFE_ROOT.test(root.nodeName)) {
@@ -2125,7 +2131,7 @@ import { withCsrf, mount, envelope, hug } from 'platform-ui/core';
         bucket.fields[fieldKey] = { state: state, message: message };
         bucket.lastAt = (typeof Date !== 'undefined' && Date.now) ? Date.now() : 0;
 
-        var summary = computeFormAggregate(bucket);
+        var summary = computeFormAggregate(bucket, formInstance);
         applyAggregatePatches(formInstance, summary);
 
         try {
@@ -2146,7 +2152,7 @@ import { withCsrf, mount, envelope, hug } from 'platform-ui/core';
         }
     }
 
-    function computeFormAggregate(bucket) {
+    function computeFormAggregate(bucket, formInstance) {
         var invalidCount = 0;
         var validCount = 0;
         var knownCount = 0;
@@ -2173,25 +2179,17 @@ import { withCsrf, mount, envelope, hug } from 'platform-ui/core';
             invalidCount: invalidCount,
             validCount: validCount,
             aggregateState: aggregateState,
-            message: composeAggregateMessage(invalidCount, validCount, knownCount, aggregateState)
+            message: composeAggregateMessage(wordsOf(instanceRoot(formInstance), 'data-ui-form-words'), invalidCount, knownCount)
         };
     }
 
-    function composeAggregateMessage(invalidCount, validCount, knownCount, aggregateState) {
-        if (knownCount === 0) {
-            return 'No fields validated yet.';
-        }
-        if (aggregateState === 'invalid') {
-            if (invalidCount === 1) {
-                return '1 field needs attention.';
-            }
-            return invalidCount + ' fields need attention.';
-        }
-        // valid
-        if (knownCount === 1) {
-            return '1 field validated — looks good.';
-        }
-        return 'All ' + knownCount + ' validated fields look good.';
+    /** `word` says it in the language of the page (form.html.twig). */
+    function composeAggregateMessage(word, invalidCount, knownCount) {
+        if (knownCount === 0) return word('pending', 'No fields validated yet.');
+        if (invalidCount === 1) return word('one_invalid', '1 field needs attention.');
+        if (invalidCount > 1) return word('many_invalid', '{count} fields need attention.', { count: invalidCount });
+        if (knownCount === 1) return word('one_valid', '1 field validated — looks good.');
+        return word('all_valid', 'All {count} validated fields look good.', { count: knownCount });
     }
 
     function applyAggregatePatches(formInstance, summary) {
@@ -2223,7 +2221,7 @@ import { withCsrf, mount, envelope, hug } from 'platform-ui/core';
             return {
                 formInstance: formInstance,
                 fields: shallowCloneFields(bucket.fields),
-                summary: computeFormAggregate(bucket)
+                summary: computeFormAggregate(bucket, formInstance)
             };
         }
         var out = {};
@@ -2233,7 +2231,7 @@ import { withCsrf, mount, envelope, hug } from 'platform-ui/core';
             out[fInstance] = {
                 formInstance: fInstance,
                 fields: shallowCloneFields(FORM_AGGREGATE_STATE[fInstance].fields),
-                summary: computeFormAggregate(FORM_AGGREGATE_STATE[fInstance])
+                summary: computeFormAggregate(FORM_AGGREGATE_STATE[fInstance], fInstance)
             };
         }
         return out;
@@ -2684,7 +2682,7 @@ import { withCsrf, mount, envelope, hug } from 'platform-ui/core';
 
     /** A page that was live has stopped updating for good, and only a reload brings it back. */
     function announceStreamExpired(url) {
-        var message = 'This page stopped updating. Reload it to see the latest.';
+        var message = pageWord('stopped', 'This page stopped updating. Reload it to see the latest.');
         emitTransportEvent('semitexa:ui-sse:expired', { url: url });
         var toast = window.SemitexaUi && window.SemitexaUi.toast;
         if (typeof toast === 'function') {

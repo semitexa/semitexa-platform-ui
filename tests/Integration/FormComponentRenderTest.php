@@ -96,6 +96,7 @@ final class FormComponentRenderTest extends TestCase
         // The field template's `control: 'file'` branch compiles with the rest of it.
         $this->twig->addFunction(new TwigFunction('ui_upload_context', static fn (): string => 'sc1.stub'));
         $this->twig->addFunction(new TwigFunction('asset_require', static fn (): string => ''));
+        $this->twig->addFunction(new TwigFunction('trans', static fn (string $key): string => $key)); // no pack: it speaks English
         $this->twig->addFunction(new TwigFunction('ui_href', static fn (mixed $href): string => \Semitexa\PlatformUi\Application\Service\Link\UiSafeHref::filter($href)));
         // The field template's non-input controls read the resolved part props.
         $this->twig->addFunction(new TwigFunction(

@@ -1,6 +1,7 @@
 // Runs the SHIPPED event-runtime.js on a live page whose KISS stream the
 // server refuses, for EventRuntimeKissRetryAfterRefusalTest.
-// stdin: {runtime, steps, deferred?, mode?, locale?}; deferred is the page's deferred
+// stdin: {runtime, core, steps, deferred?, mode?, locale?, words?}; core is ui-core.js, whose wordsOf() it imports, words what
+// the page gives the scripts in its language; deferred is the page's deferred
 // request id (its first stream carries it), mode the page's transport mode
 // (live by default), locale the language the page names. A step is {subscribe: '<feed>'} (a feed subscribes
 // through window.SemitexaUi.sse), {refuse: true} (the newest open stream fails
@@ -40,6 +41,7 @@ const heard = [];
 const meta = (content) => ({ getAttribute: (n) => (n === 'content' ? content : null) });
 const metas = { 'semitexa-ui-sse-session': meta(SESSION), 'semitexa-ui-transport-mode': meta(scenario.mode || 'live') };
 if (typeof scenario.locale === 'string') { metas['semitexa-ui-locale'] = meta(scenario.locale); }
+if (scenario.words) { metas['semitexa-ui-words'] = meta(JSON.stringify(scenario.words)); }
 const stubElement = () => ({
     addEventListener() {}, removeEventListener() {}, appendChild() {}, setAttribute() {}, getAttribute() { return null; },
     querySelector() { return null; }, querySelectorAll() { return []; }, contains() { return false; }, children: [], style: {},
@@ -95,11 +97,12 @@ fakeMath.random = () => 0.5; // jitter factor 1.0: the waits are the nominal one
 const source = readFileSync(scenario.runtime, 'utf8')
     .replace(/^import\s[^;]+;\s*$/m, '')
     .replace(/^export\s[^\n]*$/gm, '');
+const wordsOf = new Function(`return ${/function wordsOf\([^]+?\n    \}/.exec(readFileSync(scenario.core, 'utf8'))[0]}`)();
 if (/^\s*(import|export)\s/m.test(source)) { throw new Error('the runtime has an import or export this harness does not handle'); }
 new Function(
-    'withCsrf', 'mount', 'envelope', 'hug', 'window', 'document', 'Event', 'CustomEvent', 'EventSource', 'Math', 'setTimeout', 'clearTimeout', 'MutationObserver', 'fetch',
+    'withCsrf', 'mount', 'envelope', 'hug', 'wordsOf', 'window', 'document', 'Event', 'CustomEvent', 'EventSource', 'Math', 'setTimeout', 'clearTimeout', 'MutationObserver', 'fetch',
     source,
-)((opts) => opts, () => ({}), (x) => x, hug, fakeWindow, fakeDocument, FakeEvent, FakeEvent, FakeEventSource, fakeMath, fakeSetTimeout, fakeClearTimeout, undefined, () => Promise.resolve({ ok: true, status: 200, text: () => Promise.resolve('') }));
+)((opts) => opts, () => ({}), (x) => x, hug, wordsOf, fakeWindow, fakeDocument, FakeEvent, FakeEvent, FakeEventSource, fakeMath, fakeSetTimeout, fakeClearTimeout, undefined, () => Promise.resolve({ ok: true, status: 200, text: () => Promise.resolve('') }));
 
 const feeds = {};
 const handles = {};

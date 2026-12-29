@@ -23,6 +23,6 @@ final class MinRule implements UiFieldValidationRuleInterface
             return null;
         }
 
-        return UiFieldValidationResult::invalid(sprintf('Please enter %s or more.', $this->min));
+        return UiFieldValidationResult::invalidSaying('check.min', 'Please enter {min} or more.', ['min' => $this->min]);
     }
 }

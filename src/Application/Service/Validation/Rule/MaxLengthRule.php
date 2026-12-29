@@ -31,10 +31,7 @@ final class MaxLengthRule implements UiFieldValidationRuleInterface
     {
         $stringValue = is_scalar($value) ? (string) $value : '';
         if (mb_strlen($stringValue) > $this->max) {
-            return UiFieldValidationResult::invalid(sprintf(
-                'Please enter no more than %d characters.',
-                $this->max,
-            ));
+            return UiFieldValidationResult::invalidSaying('check.max_length', 'Please enter no more than {count} characters.', ['count' => $this->max]);
         }
         return null;
     }

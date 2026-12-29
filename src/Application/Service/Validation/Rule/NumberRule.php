@@ -33,12 +33,12 @@ final class NumberRule implements UiFieldValidationRuleInterface
             return null;
         }
         if (preg_match('/\A-?\d{1,18}(?:\.(\d{1,12}))?\z/', $text, $m) !== 1) {
-            return UiFieldValidationResult::invalid('Please enter a number.');
+            return UiFieldValidationResult::invalidSaying('check.number', 'Please enter a number.');
         }
         if ($this->scale !== null && strlen($m[1] ?? '') > $this->scale) {
-            return UiFieldValidationResult::invalid($this->scale === 0
-                ? 'Please enter a whole number.'
-                : sprintf('Please use at most %d digit(s) after the point.', $this->scale));
+            return $this->scale === 0
+                ? UiFieldValidationResult::invalidSaying('check.integer', 'Please enter a whole number.')
+                : UiFieldValidationResult::invalidSaying('check.number_scale', 'Please use at most {count} digit(s) after the point.', ['count' => $this->scale]);
         }
 
         return null;

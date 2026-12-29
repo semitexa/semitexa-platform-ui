@@ -20,6 +20,6 @@ final class EmailRule implements UiFieldValidationRuleInterface
             return null;
         }
 
-        return UiFieldValidationResult::invalid('Please enter a valid email address.');
+        return UiFieldValidationResult::invalidSaying('check.email', 'Please enter a valid email address.');
     }
 }

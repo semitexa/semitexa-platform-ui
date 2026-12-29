@@ -24,7 +24,7 @@ final class DateRule implements UiFieldValidationRuleInterface
             return null;
         }
 
-        return UiFieldValidationResult::invalid('Please enter a valid date.');
+        return UiFieldValidationResult::invalidSaying('check.date', 'Please enter a valid date.');
     }
 
     public static function isDate(string $text): bool

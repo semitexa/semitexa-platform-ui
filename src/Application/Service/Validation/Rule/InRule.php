@@ -36,11 +36,11 @@ final class InRule implements UiFieldValidationRuleInterface
         $values = $context->submittedList ?? (is_array($value) ? $value : [$value]);
         foreach ($values as $one) {
             if (!is_scalar($one)) {
-                return UiFieldValidationResult::invalid('Please choose from the list.');
+                return UiFieldValidationResult::invalidSaying('check.in', 'Please choose from the list.');
             }
             $text = (string) $one;
             if ($text !== '' && !isset($this->allowed[$text])) {
-                return UiFieldValidationResult::invalid('Please choose from the list.');
+                return UiFieldValidationResult::invalidSaying('check.in', 'Please choose from the list.');
             }
         }
 

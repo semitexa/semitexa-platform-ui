@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Semitexa\PlatformUi\Application\Service\Event;
 
+use Semitexa\PlatformUi\Application\Service\I18n\UiWords;
 use Semitexa\Ssr\Application\Service\Asset\AssetCollectorStore;
 use Semitexa\Ssr\Application\Service\I18n\PageLanguage;
 use Semitexa\Ssr\Application\Service\UiEvent\UiSseSessionState;
@@ -35,6 +36,8 @@ final class UiPageSseSession
 
     public static function meta(?string $mode = null): string
     {
+        // A live page may have nothing on it but its stream, and says when that stops.
+        UiWords::giveToPage();
         // The auth bit is OPTIONAL request-scoped state pushed in by the
         // consuming app's AuthCheck bridge; null (no bridge) leaves the policy
         // on its drain default. Reading it here — at the request-scoped render

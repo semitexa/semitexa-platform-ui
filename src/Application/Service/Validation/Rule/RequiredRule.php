@@ -24,7 +24,7 @@ final class RequiredRule implements UiFieldValidationRuleInterface
     {
         $stringValue = is_scalar($value) ? (string) $value : '';
         if (trim($stringValue) === '') {
-            return UiFieldValidationResult::invalid(self::MESSAGE);
+            return UiFieldValidationResult::invalidSaying('check.required', self::MESSAGE);
         }
         return null;
     }

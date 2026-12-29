@@ -307,8 +307,11 @@ final class EventRuntimeFormAggregateTest extends TestCase
         // 6 -> 7 (2026-12-25, tk-live-answers-forget-the-page-language): readPageLocale(), the
         // meta-tag reader beside the fourth and the fifth, by the constant
         // `meta[name="semitexa-ui-locale"]`.
+        //
+        // 7 -> 8 (2026-12-29, tk-forms-speak-the-page-language): pageWord(), the reader of the
+        // words a page gives, by the constant `meta[name="semitexa-ui-words"]`.
         self::assertSame(
-            7,
+            8,
             substr_count($code, 'document.querySelector('),
             'A new document.querySelector callsite was added — review for selector safety.',
         );

@@ -20,6 +20,6 @@ final class SlugRule implements UiFieldValidationRuleInterface
             return null;
         }
 
-        return UiFieldValidationResult::invalid('Use lowercase letters, digits and single hyphens.');
+        return UiFieldValidationResult::invalidSaying('check.slug', 'Use lowercase letters, digits and single hyphens.');
     }
 }

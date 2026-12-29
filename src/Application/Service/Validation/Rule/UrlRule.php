@@ -27,6 +27,6 @@ final class UrlRule implements UiFieldValidationRuleInterface
             return null;
         }
 
-        return UiFieldValidationResult::invalid('Please enter a full web address (https://…).');
+        return UiFieldValidationResult::invalidSaying('check.url', 'Please enter a full web address (https://…).');
     }
 }
