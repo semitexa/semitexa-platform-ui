@@ -16,8 +16,9 @@ next release tag. This file is machine-read by `update:changelog` and the OS
 ### Changed
 - A form speaks the language of its page: what its rules say of a field, its submit button, its status line, the refusal of
   an old token, and the notices of a page that lost its connection. English and Ukrainian come with the package; another
-  language gives the keys `platform-ui.check.*`, `platform-ui.form.*` and `platform-ui.page.*` in its own pack. A text the
-  application gives (`validMessage`, a rule's message, `submitText`, `statusInitialMessage`) is said as it is.
+  language gives the keys `platform-ui.check.*`, `platform-ui.form.*` and `platform-ui.page.*` in its own pack; until it does,
+  they are said in the site's fallback language, or else in English. A text the application gives (`validMessage`, a rule's
+  message, `submitText`, `statusInitialMessage`) is said as it is.
 
 ## 2026.12.27.0436 — 2026-12-27
 

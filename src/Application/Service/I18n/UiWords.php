@@ -10,8 +10,9 @@ use Semitexa\Ssr\Application\Service\I18n\Translator;
 /**
  * What the components say by themselves, in the language of the page: a field's check, a form's
  * state, an answer that did not come. The texts are `platform-ui.*` of the language packs
- * (View/locales). The English beside each call is what is said where no pack has the key: in a
- * command, or in a language nobody translated.
+ * (View/locales). A key the page's language has not is said in the site's fallback language
+ * (LOCALE_FALLBACK), as every text of the page is, and where that has none either, in the English
+ * beside each call.
  *
  * Not for a text the application gives: its own message is said as it is, in every language.
  */

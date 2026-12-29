@@ -4,7 +4,6 @@ declare(strict_types=1);
 
 namespace Semitexa\PlatformUi\Application\Service\Validation\Rule;
 
-use Semitexa\PlatformUi\Application\Service\I18n\UiWords;
 use Semitexa\PlatformUi\Application\Service\Validation\UiFieldValidationContext;
 use Semitexa\PlatformUi\Application\Service\Validation\UiFieldValidationRuleInterface;
 use Semitexa\PlatformUi\Domain\Model\Event\UiFieldValidationResult;
@@ -38,7 +37,7 @@ final class MinLengthRule implements UiFieldValidationRuleInterface
             return null;
         }
         if (mb_strlen($trimmed) < $this->min) {
-            return UiFieldValidationResult::invalid(UiWords::say('check.min_length', 'Please enter at least {count} characters.', ['count' => $this->min]));
+            return UiFieldValidationResult::invalidSaying('check.min_length', 'Please enter at least {count} characters.', ['count' => $this->min]);
         }
         return null;
     }

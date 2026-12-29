@@ -4,7 +4,6 @@ declare(strict_types=1);
 
 namespace Semitexa\PlatformUi\Application\Service\Validation\Rule;
 
-use Semitexa\PlatformUi\Application\Service\I18n\UiWords;
 use Semitexa\PlatformUi\Application\Service\Validation\UiFieldValidationContext;
 use Semitexa\PlatformUi\Application\Service\Validation\UiFieldValidationRuleInterface;
 use Semitexa\PlatformUi\Domain\Model\Event\UiFieldValidationResult;
@@ -21,6 +20,6 @@ final class EmailRule implements UiFieldValidationRuleInterface
             return null;
         }
 
-        return UiFieldValidationResult::invalid(UiWords::say('check.email', 'Please enter a valid email address.'));
+        return UiFieldValidationResult::invalidSaying('check.email', 'Please enter a valid email address.');
     }
 }

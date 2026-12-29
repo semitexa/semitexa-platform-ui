@@ -35,9 +35,13 @@ final readonly class UiFieldValidationResult
     /** The input UiPart name FieldComponent declares — patches scope to it. */
     public const INPUT_PART_NAME = 'input';
 
+    /** @param array<string, string|int|float> $messageValues */
     private function __construct(
         public string  $state,
         public ?string $message,
+        /** The words of the package the message is in, `check.required`: whoever shows it says them in the language of the page. */
+        public ?string $messageKey = null,
+        public array $messageValues = [],
     ) {}
 
     public function isValid(): bool
@@ -67,6 +71,22 @@ final readonly class UiFieldValidationResult
             throw new \InvalidArgumentException('UiFieldValidationResult::invalid() requires a non-empty message.');
         }
         return new self(self::STATE_INVALID, $message);
+    }
+
+    /**
+     * An "invalid" result in the words of the package: their key under `platform-ui.`, and the English, with `{name}` in
+     * the place of each value. The message is that English; {@see UiFieldValidator} says it in the language of the page.
+     *
+     * @param array<string, string|int|float> $values
+     */
+    public static function invalidSaying(string $key, string $english, array $values = []): self
+    {
+        $places = [];
+        foreach ($values as $name => $value) {
+            $places['{' . $name . '}'] = (string) $value;
+        }
+
+        return new self(self::STATE_INVALID, strtr($english, $places), $key, $values);
     }
 
     /**

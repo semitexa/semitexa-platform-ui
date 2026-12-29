@@ -134,8 +134,7 @@
     {%- set _said = trans('platform-ui.form.' ~ _word) -%}
     {%- if _said != 'platform-ui.form.' ~ _word -%}{%- set _ui_form_words = _ui_form_words|merge({(_word): _said}) -%}{%- endif -%}
 {%- endfor -%}
-{%- set _ui_submit_text = submitText|default('Submit') -%}
-{%- if _ui_submit_text == 'Submit' -%}{%- set _ui_submit_text = _ui_form_words.submit|default('Submit') -%}{%- endif -%}
+{%- set _ui_submit_text = submitText|default(_ui_form_words.submit|default('Submit')) -%}
 {{- asset_require('platform-ui:js:form-runtime') }}{{ asset_require('platform-ui:css:zones') }}{{ asset_require('platform-ui:css:form') -}}
 <div
     data-ui-component="platform.form"

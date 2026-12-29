@@ -11,6 +11,7 @@ use Semitexa\Core\Support\CoroutineLocal;
 use Semitexa\Locale\Context\LocaleContextStore;
 use Semitexa\PlatformUi\Application\Component\Builtin\FieldComponent;
 use Semitexa\PlatformUi\Application\Component\Builtin\FormComponent;
+use Semitexa\PlatformUi\Application\Service\Component\UiComponentCatalog;
 use Semitexa\PlatformUi\Application\Service\Component\UiComponentMetadataFactory;
 use Semitexa\PlatformUi\Application\Service\Component\UiComponentRegistry;
 use Semitexa\PlatformUi\Application\Service\Event\UiPageSseSession;
@@ -18,7 +19,9 @@ use Semitexa\PlatformUi\Application\Service\I18n\UiWords;
 use Semitexa\PlatformUi\Application\Service\Submit\CacheBackedUiFormSubmitSecurityPolicy;
 use Semitexa\PlatformUi\Application\Service\Twig\PlatformUiTwigExtension;
 use Semitexa\PlatformUi\Application\Service\Validation\Rule\InRule;
+use Semitexa\PlatformUi\Application\Service\Validation\Rule\MinLengthRule;
 use Semitexa\PlatformUi\Application\Service\Validation\UiFieldValidationContext;
+use Semitexa\PlatformUi\Application\Service\Validation\UiFieldValidator;
 use Semitexa\PlatformUi\Domain\Exception\UiFormSubmitSecurityPolicyException;
 use Semitexa\PlatformUi\Domain\Model\Event\UiFormSubmitResult;
 use Semitexa\PlatformUi\Domain\Model\Event\UiFormSubmitSecurityContext;
@@ -40,7 +43,7 @@ final class AFormSpeaksTheLanguageOfItsPageTest extends TestCase
 {
     private const string PACKS = __DIR__ . '/../../src/Application/View/locales';
     private const array FIELDS = [['n' => 'name', 'r' => [['n' => 'required', 'p' => []]]], ['n' => 'mail', 'r' => [['n' => 'email', 'p' => []]]]];
-    private const array OF_THE_PROCESS = [LocaleContextStore::class, Translator::class, CoroutineLocal::class, UiComponentRegistry::class];
+    private const array OF_THE_PROCESS = [LocaleContextStore::class, Translator::class, CoroutineLocal::class, UiComponentRegistry::class, TwigExtensionRegistry::class, AssetCollectorStore::class];
 
     /** @var array<class-string, array<string, mixed>> what the process has of its own, as this test found it */
     private array $had = [];
@@ -50,7 +53,10 @@ final class AFormSpeaksTheLanguageOfItsPageTest extends TestCase
         foreach (self::OF_THE_PROCESS as $class) {
             $this->had[$class] = (new \ReflectionClass($class))->getStaticProperties();
         }
-        AssetCollectorStore::reset();
+        // The catalogs and the page's collector are objects others hold: this test fills its own ones.
+        UiComponentRegistry::setCatalog(new UiComponentCatalog());
+        TwigExtensionRegistry::setCatalog(new TwigExtensionCatalog());
+        (new \ReflectionProperty(AssetCollectorStore::class, 'staticFallback'))->setValue(null, null);
         Translator::reset();
         Translator::setPackageLocaleDirs(['platform-ui' => self::PACKS]);
         LocaleContextStore::setSupportedLocales(['en', 'uk']);
@@ -60,7 +66,6 @@ final class AFormSpeaksTheLanguageOfItsPageTest extends TestCase
 
     protected function tearDown(): void
     {
-        AssetCollectorStore::reset();
         foreach ($this->had as $class => $properties) {
             foreach ($properties as $name => $value) {
                 (new \ReflectionProperty($class, $name))->setValue(null, $value);
@@ -87,6 +92,7 @@ final class AFormSpeaksTheLanguageOfItsPageTest extends TestCase
         yield 'sameAsField' => [['sameAsField', 'other'], 'a', 'Значення мають збігатися.', ['other' => 'b']];
         yield 'sameAsField without the other' => [['sameAsField', 'other'], 'a', 'Спершу заповніть пов’язане поле.'];
         yield 'sameAsField with its own message' => [['sameAsField', 'other', 'Type it twice.'], 'a', 'Type it twice.', ['other' => 'b']];
+        yield 'sameAsField with the default one given' => [['sameAsField', 'other', 'Values must match.'], 'a', 'Values must match.', ['other' => 'b']];
         yield 'slug' => [['slug'], 'A b', 'Лише малі латинські літери, цифри та поодинокі дефіси.'];
         yield 'url' => [['url'], 'example.com', 'Введіть повну вебадресу (https://…).'];
         yield 'nothing wrong' => [['required'], 'Ann', 'Усе гаразд.'];
@@ -109,7 +115,37 @@ final class AFormSpeaksTheLanguageOfItsPageTest extends TestCase
     #[Test]
     public function a_choice_that_is_no_text_is_told_the_same(): void
     {
-        self::assertSame('Виберіть зі списку.', (new InRule(['red']))->validate([['red']], new UiFieldValidationContext('platform.field', 'uci_0123456789abcdef', 'color'))?->message);
+        self::assertSame('Виберіть зі списку.', (new UiFieldValidator())->validate([['red']], [new InRule(['red'])], new UiFieldValidationContext('platform.field', 'uci_0123456789abcdef', 'color'))->message);
+    }
+
+    /** A rule is pure, as its interface asks: it names its words, and the validator looks them up. */
+    #[Test]
+    public function a_rule_looks_nothing_up(): void
+    {
+        $context = new UiFieldValidationContext('platform.field', 'uci_0123456789abcdef', 'name');
+        $found = (new MinLengthRule(5))->validate('abcd', $context);
+
+        self::assertSame(['Please enter at least 5 characters.', 'check.min_length', ['count' => 5]], [$found?->message, $found?->messageKey, $found?->messageValues]);
+        $rules = glob(\dirname(__DIR__, 2) . '/src/Application/Service/Validation/Rule/*.php') ?: [];
+        self::assertNotSame([], $rules);
+        foreach ($rules as $rule) {
+            $source = (string) file_get_contents($rule);
+            self::assertStringContainsString('::invalidSaying(', $source, basename($rule));
+            self::assertStringNotContainsString('UiWords', $source, basename($rule));
+        }
+    }
+
+    /** As every text of a page is: a site in French with Ukrainian for what French lacks. */
+    #[Test]
+    public function a_word_the_language_lacks_is_said_in_the_fallback_of_the_site(): void
+    {
+        LocaleContextStore::setSupportedLocales(['en', 'uk', 'fr']);
+        LocaleContextStore::setLocale('fr');
+        self::assertSame('This field is required.', self::toldOf(['r' => [['n' => 'required', 'p' => []]]], ''));
+
+        LocaleContextStore::setFallbackLocale('uk');
+        self::assertSame('Це поле обов’язкове.', self::toldOf(['r' => [['n' => 'required', 'p' => []]]], ''));
+        self::assertStringContainsString('<button>Надіслати</button>', self::draw(['showSubmit' => true]));
     }
 
     #[Test]
@@ -134,6 +170,7 @@ final class AFormSpeaksTheLanguageOfItsPageTest extends TestCase
 
         self::assertSame('Tell us your name.', self::toldOf(['r' => [$required + ['m' => 'Tell us your name.']]], ''));
         self::assertSame('Nice to meet you.', self::toldOf(['r' => [$required], 'vm' => 'Nice to meet you.'], 'Ann'));
+        self::assertSame('Looks good.', self::toldOf(['r' => [$required], 'vm' => 'Looks good.'], 'Ann'), 'the default one, given');
         self::assertSame('', self::toldOf(['r' => [$required], 'vm' => ''], 'Ann'));
     }
 
@@ -178,8 +215,8 @@ final class AFormSpeaksTheLanguageOfItsPageTest extends TestCase
     /** @return iterable<string, array{string, array<string, string>, string, string}> the language, the props, the button, the status line */
     public static function forms(): iterable
     {
-        yield 'as it comes, in Ukrainian' => ['uk', ['submitText' => 'Submit'], 'Надіслати', 'Жодного поля ще не перевірено.'];
         yield 'no text given at all' => ['uk', [], 'Надіслати', 'Жодного поля ще не перевірено.'];
+        yield 'the default one, given' => ['uk', ['submitText' => 'Submit'], 'Submit', 'Жодного поля ще не перевірено.'];
         yield 'its own words' => ['uk', ['submitText' => 'Save the order', 'statusInitialMessage' => 'Paid.'], 'Save the order', 'Paid.'];
         yield 'a status line with nothing in it' => ['uk', ['statusInitialMessage' => ''], 'Надіслати', ''];
         yield 'in English' => ['en', [], 'Submit', 'No fields validated yet.'];

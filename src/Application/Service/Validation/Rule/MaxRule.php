@@ -4,7 +4,6 @@ declare(strict_types=1);
 
 namespace Semitexa\PlatformUi\Application\Service\Validation\Rule;
 
-use Semitexa\PlatformUi\Application\Service\I18n\UiWords;
 use Semitexa\PlatformUi\Application\Service\Validation\UiFieldValidationContext;
 use Semitexa\PlatformUi\Application\Service\Validation\UiFieldValidationRuleInterface;
 use Semitexa\PlatformUi\Domain\Model\Event\UiFieldValidationResult;
@@ -24,6 +23,6 @@ final class MaxRule implements UiFieldValidationRuleInterface
             return null;
         }
 
-        return UiFieldValidationResult::invalid(UiWords::say('check.max', 'Please enter {max} or less.', ['max' => $this->max]));
+        return UiFieldValidationResult::invalidSaying('check.max', 'Please enter {max} or less.', ['max' => $this->max]);
     }
 }

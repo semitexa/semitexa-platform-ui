@@ -4,7 +4,6 @@ declare(strict_types=1);
 
 namespace Semitexa\PlatformUi\Application\Service\Validation\Rule;
 
-use Semitexa\PlatformUi\Application\Service\I18n\UiWords;
 use Semitexa\PlatformUi\Application\Service\Validation\UiFieldValidationContext;
 use Semitexa\PlatformUi\Application\Service\Validation\UiFieldValidationRuleInterface;
 use Semitexa\PlatformUi\Domain\Model\Event\UiFieldValidationResult;
@@ -25,7 +24,7 @@ final class RequiredRule implements UiFieldValidationRuleInterface
     {
         $stringValue = is_scalar($value) ? (string) $value : '';
         if (trim($stringValue) === '') {
-            return UiFieldValidationResult::invalid(UiWords::say('check.required', self::MESSAGE));
+            return UiFieldValidationResult::invalidSaying('check.required', self::MESSAGE);
         }
         return null;
     }

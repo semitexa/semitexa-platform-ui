@@ -4,7 +4,6 @@ declare(strict_types=1);
 
 namespace Semitexa\PlatformUi\Application\Service\Validation\Rule;
 
-use Semitexa\PlatformUi\Application\Service\I18n\UiWords;
 use Semitexa\PlatformUi\Application\Service\Validation\UiFieldValidationContext;
 use Semitexa\PlatformUi\Application\Service\Validation\UiFieldValidationRuleInterface;
 use Semitexa\PlatformUi\Domain\Model\Event\UiFieldValidationResult;
@@ -37,11 +36,11 @@ final class InRule implements UiFieldValidationRuleInterface
         $values = $context->submittedList ?? (is_array($value) ? $value : [$value]);
         foreach ($values as $one) {
             if (!is_scalar($one)) {
-                return UiFieldValidationResult::invalid(UiWords::say('check.in', 'Please choose from the list.'));
+                return UiFieldValidationResult::invalidSaying('check.in', 'Please choose from the list.');
             }
             $text = (string) $one;
             if ($text !== '' && !isset($this->allowed[$text])) {
-                return UiFieldValidationResult::invalid(UiWords::say('check.in', 'Please choose from the list.'));
+                return UiFieldValidationResult::invalidSaying('check.in', 'Please choose from the list.');
             }
         }
 

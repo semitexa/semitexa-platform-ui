@@ -6,6 +6,7 @@ namespace Semitexa\PlatformUi\Application\Component\Builtin;
 
 use Semitexa\PlatformUi\Application\Service\Validation\UiFieldValue;
 
+use Semitexa\PlatformUi\Application\Service\I18n\UiWords;
 use Semitexa\PlatformUi\Application\Service\Primitive\Builtin\InputPrimitive;
 use Semitexa\PlatformUi\Application\Service\Validation\Rule\MinLengthRule;
 use Semitexa\PlatformUi\Application\Service\Validation\Rule\RequiredRule;
@@ -365,7 +366,7 @@ final class FieldComponent implements UsesUiFieldRuleRegistry
             submittedList: is_array($submitted) ? array_values(array_map(static fn ($v): string => is_scalar($v) ? (string) $v : '', $submitted)) : null,
         );
 
-        $successMessage = is_string($validMessage) ? $validMessage : UiFieldValidator::DEFAULT_SUCCESS_MESSAGE;
+        $successMessage = is_string($validMessage) ? $validMessage : UiWords::say('check.good', UiFieldValidator::DEFAULT_SUCCESS_MESSAGE);
 
         try {
             return $this->runValidation($value, $rawRules, $context, $successMessage);

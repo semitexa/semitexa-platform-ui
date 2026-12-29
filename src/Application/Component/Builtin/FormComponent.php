@@ -101,7 +101,7 @@ use Semitexa\Ssr\Attribute\AsComponent;
         new UiProp('showStatus', UiPropType::Boolean, default: true, description: 'Render the live form-status line.'),
         new UiProp('statusInitialMessage', nullable: true, description: 'Status text before any interaction (default "No fields validated yet.", in the language of the page).'),
         new UiProp('showSubmit', UiPropType::Boolean, default: false),
-        new UiProp('submitText', default: 'Submit', description: 'Label of the submit button; the default is said in the language of the page.'),
+        new UiProp('submitText', nullable: true, description: 'Label of the submit button (default "Submit", in the language of the page).'),
         new UiProp('submitTone', default: 'brand', values: ['neutral', 'brand', 'info', 'success', 'warning', 'danger'], description: 'danger for a form that deletes.'),
         new UiProp('busy', UiPropType::Boolean, default: false, description: 'Render as a submit in flight: aria-busy and a loading button.'),
         new UiProp('autoFields', UiPropType::Boolean, default: false, description: 'Sign the fields rendered in the content slot as the submit definition.'),
