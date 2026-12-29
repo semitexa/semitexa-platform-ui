@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Semitexa\PlatformUi\Application\Service\Url;
 
+use Semitexa\Core\Support\Str;
 use Semitexa\PlatformUi\Application\Service\Component\UiComponentRegistry;
 use Semitexa\PlatformUi\Attribute\UiUrl;
 use Semitexa\PlatformUi\Domain\Model\Event\UiResponsePatch;
@@ -140,7 +141,7 @@ final class UiUrlBindings
 
         // maxLength counts characters, the url patch is limited in bytes:
         // cap both, cutting on a UTF-8 boundary.
-        return $string === '' ? null : mb_strcut(mb_substr($string, 0, $binding->maxLength), 0, self::MAX_VALUE_BYTES);
+        return $string === '' ? null : Str::cut(mb_substr($string, 0, $binding->maxLength), self::MAX_VALUE_BYTES);
     }
 
     private static function assertDeclaration(string $class, UiUrl $binding): void
