@@ -49,7 +49,7 @@
 // ('platform-ui/core' -> fingerprinted URL); the import graph guarantees
 // the core is initialized before this executes. This file itself is
 // importable as 'platform-ui/events' (named exports appended at the end).
-import { withCsrf, mount, envelope, hug, wordsOf } from 'platform-ui/core';
+import { withCsrf, mount, envelope, hug, wordsOf, lock as lockControl, unlock, isLocked } from 'platform-ui/core';
 
 (function () {
     'use strict';
@@ -777,17 +777,16 @@ import { withCsrf, mount, envelope, hug, wordsOf } from 'platform-ui/core';
     function lockFields(hold, focused) {
         markBusy(hold.instanceId);
         eachControl(hold.instanceId, function (ctl, lock) {
-            if (ctl[lock] || (ctl === focused && lock === 'disabled')) hold.others.add(ctl);
-            if (hold.others.has(ctl)) return;
-            ctl[lock] = true;
-            hold.undo.push(function () { ctl[lock] = false; });
+            if ((ctl[lock] && !isLocked(ctl, lock)) || (ctl === focused && lock === 'disabled')) hold.others.add(ctl);
+            if (hold.others.has(ctl) || !lockControl(ctl, lock, hold)) return;
+            hold.undo.push(function () { unlock(ctl, lock, hold); });
         });
     }
 
     /** What is disabled without a hold is spared by it for as long as it is that: the server may enable it with the next patch. */
     function unlockFields(hold) {
         hold.undo.splice(0).forEach(function (undo) { undo(); });
-        eachControl(hold.instanceId, function (ctl, lock) { if (ctl[lock]) hold.others.delete(ctl); });
+        eachControl(hold.instanceId, function (ctl, lock) { if (ctl[lock] && !isLocked(ctl, lock)) hold.others.delete(ctl); });
     }
 
     function eachControl(instanceId, visit) {

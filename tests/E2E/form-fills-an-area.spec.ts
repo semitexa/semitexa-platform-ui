@@ -1828,6 +1828,45 @@ test.describe('platform.form is held until all of its answer is here', () => {
         expect(await but(page, /later/)).toEqual(['dirty true', 'answered: held', 'setText: held', 'dirty false', 'dispatch: free']);
     });
 
+    /** tk-form-hold-and-other-locks-forget-each-other: the button was given back as it was found, which was held. */
+    for (const [what, first] of [['is ready after the answer', 'answer'], ['is ready before the answer', 'picture']] as const) {
+        test(`a picture picked while the form is on its way that ${what} leaves it of use`, async ({ page }) => {
+            const { form, input, save } = parts(await open(page, 'area', { which: 'lifecycle' }));
+            let [answerNow, readNow] = [() => {}, () => {}];
+            const after = new Promise<void>((done) => { answerNow = done; });
+            const read = new Promise<void>((done) => { readNow = done; });
+            await page.exposeFunction('read', () => read);
+            await form.locator('[data-ui-form-fields]').evaluate((el) => {
+                // The picture is read through an image of its own (image-shrink.js), which has not loaded until then.
+                window.Image = class extends window.Image {
+                    set src(url: string) { void (window as unknown as { read(): Promise<void> }).read().then(() => { super.src = url; }); }
+                };
+                el.insertAdjacentHTML('beforeend', '<input type="file" id="photo" accept="image/*" ui-behavior="photo-shrink"><button id="off" disabled>Off</button>');
+            });
+            await answer(page, ({ semanticEvent }) => (semanticEvent === 'platform.form.submit' ? { ...patches(), after } : patches()), 'on the page\'s stream');
+            await input('newsletter_email').fill('ada@example.test');
+            await save.click();
+            await expect(form).toHaveAttribute('aria-busy', 'true');
+            // As large as a photo, so that it is read at all.
+            await form.locator('#photo').setInputFiles({ ...png, buffer: Buffer.concat([png.buffer, Buffer.alloc(2 * 1024 * 1024)]) });
+            await expect(form.locator('#off'), 'held for the picture too').toHaveAttribute('aria-busy', 'true');
+
+            if (first === 'answer') {
+                answerNow();
+                await expect(form).not.toHaveAttribute('aria-busy');
+                await expect(save, 'the picture is not ready').toBeDisabled();
+                readNow();
+            } else {
+                readNow();
+                await expect(form.locator('#off')).not.toHaveAttribute('aria-busy');
+                await expect(save, 'the answer is not here').toBeDisabled();
+                answerNow();
+            }
+            await expect(save).toBeEnabled();
+            await expect(form.locator('#off'), 'the page\'s own').toBeDisabled();
+        });
+    }
+
     test('a stream that does not bring the rest holds it for no longer than two seconds', async ({ page }) => {
         const { form, input, save } = parts(await open(page, 'area', { which: 'lifecycle' }));
         const target = { instance: await instance(form) };

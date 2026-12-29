@@ -18,7 +18,7 @@
 // {tick} (every interval fires once), {elapse: ms} (the clock moves, Date.now() with it;
 // timeouts due fire),
 // {pagehide}, {unmount} (the form leaves the page), {enable} (the page enables an input
-// itself), {formData} (what `new FormData(form)` holds, built outside any submit) or
+// itself), {hold} and {free} (another script disables an input while the form is being sent, and lets go of it), {formData} (what `new FormData(form)` holds, built outside any submit) or
 // {submit: true | {prevent, appFormData, form}} (the form, or the second form of that key,
 // is submitted: the app's own submit
 // listener may build a FormData and may cancel; unless cancelled the browser then builds
@@ -211,6 +211,11 @@ const serve = (e, opts) => {
     return { ok: http < 400, status: http, data: reply.data === undefined ? null : reply.data };
 };
 const landed = (e) => { const f = fieldOf(e); if (f !== null) { flying[f]--; } };
+// Who holds a control is the shipped core's own count: several scripts share it.
+const shared = { SemitexaUi: {} };
+new Function('window', 'document', readFileSync(scenario.runtime.replace(/[^/]+$/, 'ui-core.js'), 'utf8').replace(/^(const __core|export) .*$/gm, ''))(shared, { addEventListener() {} });
+const { lock, unlock } = shared.SemitexaUi.core;
+const anotherScript = {};
 const core = {
     openFeedChannel: (opts) => { feed = opts; feedOpens++; return { close() {} }; },
     mount: (_selector, def) => { mounted = def; return { scan() {} }; },
@@ -250,9 +255,9 @@ const core = {
 const source = readFileSync(scenario.runtime, 'utf8').replace(/^import\s[^;]+;\s*$/m, '');
 if (/^\s*import\s/m.test(source)) { throw new Error('the runtime has an import this harness does not provide'); }
 new Function(
-    'openFeedChannel', 'mount', 'envelope', 'hug', 'window', 'document', 'Event', 'CustomEvent', 'Date', 'setInterval', 'clearInterval', 'setTimeout', 'clearTimeout',
+    'openFeedChannel', 'mount', 'envelope', 'hug', 'lock', 'unlock', 'window', 'document', 'Event', 'CustomEvent', 'Date', 'setInterval', 'clearInterval', 'setTimeout', 'clearTimeout',
     source,
-)(core.openFeedChannel, core.mount, core.envelope, core.hug, fakeWindow, fakeDocument, FakeEvent, FakeEvent, { now: () => clock }, (fn) => { intervals.push({ id: ++intervalId, fn }); return intervalId; }, (id) => { intervals = intervals.filter((t) => t.id !== id); }, fakeSetTimeout, fakeClearTimeout);
+)(core.openFeedChannel, core.mount, core.envelope, core.hug, lock, unlock, fakeWindow, fakeDocument, FakeEvent, FakeEvent, { now: () => clock }, (fn) => { intervals.push({ id: ++intervalId, fn }); return intervalId; }, (id) => { intervals = intervals.filter((t) => t.id !== id); }, fakeSetTimeout, fakeClearTimeout);
 
 const mountedForm = mounted.connect(manifestEl);
 const settle = () => new Promise((resolve) => setImmediate(resolve));
@@ -295,6 +300,10 @@ for (const step of scenario.steps) {
         (windowListeners.pagehide || []).forEach((fn) => fn(new FakeEvent('pagehide')));
     } else if (step.enable) {
         inputs[step.enable].disabled = false;
+    } else if (step.hold) {
+        lock(inputs[step.hold], 'disabled', anotherScript);
+    } else if (step.free) {
+        unlock(inputs[step.free], 'disabled', anotherScript);
     } else if (step.submit) {
         const how = step.submit === true ? {} : step.submit;
         const target = how.form ? otherForms[how.form] : formEl;

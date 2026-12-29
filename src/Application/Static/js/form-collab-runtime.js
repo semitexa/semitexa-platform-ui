@@ -87,7 +87,7 @@
 // ES module: the live-feed transport + CSRF plumbing arrive through the
 // import map ('platform-ui/core' -> fingerprinted URL); the import graph
 // guarantees the core is initialized before this executes.
-import { openFeedChannel, mount, envelope, hug } from 'platform-ui/core';
+import { openFeedChannel, mount, envelope, hug, lock, unlock } from 'platform-ui/core';
 
 (function () {
     'use strict';
@@ -698,12 +698,11 @@ import { openFeedChannel, mount, envelope, hug } from 'platform-ui/core';
     CollabForm.prototype.setInputLocked = function (name, input, locked) {
         if (locked) {
             // Already disabled and not by a lock: the page's own, left alone.
-            if (!input.disabled) {
-                input.disabled = true;
+            if (lock(input, 'disabled', this)) {
                 this.lockedInputs[name] = true;
             }
         } else if (this.lockedInputs[name]) {
-            input.disabled = false;
+            unlock(input, 'disabled', this);
             delete this.lockedInputs[name];
         }
     };

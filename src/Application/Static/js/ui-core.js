@@ -34,6 +34,9 @@
  *   .mintId(prefix, bytes) prefix + random hex (event / correlation ids)
  *   .envelope(o)           the canonical HUG UI event envelope
  *   .hug(body, opts)       POST a body to HUG (CSRF, JSON); { ok, status, data }
+ *   .lock(el, prop, by)    `disabled` or `readOnly` for as long as somebody
+ *   .unlock(el, prop, by)  holds it — see the docblocks below
+ *   .isLocked(el, prop)
  *
  * Load order: assets.json pins this file at body priority 50 — before every
  * other platform-ui runtime (60+). Pages that include runtimes by hand (e.g.
@@ -507,6 +510,38 @@
         });
     }
 
+    // ---- Who holds a control ------------------------------------------------
+
+    var LOCKS = new WeakMap(); // element -> { disabled: Set of holders, readOnly: Set of holders }
+
+    /**
+     * Several runtimes disable the controls of one form: one that is being sent, a picture that is made
+     * smaller, somebody else's lock on a field. Each used to take what it found for the page's own state:
+     * a button found disabled by another one was given back disabled, for good.
+     *
+     * A control the page has disabled by itself is left alone: false.
+     */
+    function lock(el, prop, by) {
+        var held = LOCKS.get(el) || {};
+        if (el[prop] && !isLocked(el, prop)) return false;
+        LOCKS.set(el, held);
+        (held[prop] = held[prop] || new Set()).add(by);
+        el[prop] = true;
+
+        return true;
+    }
+
+    /** Free again with the last holder. Without a lock of this one, nothing is done. */
+    function unlock(el, prop, by) {
+        if (isLocked(el, prop) && LOCKS.get(el)[prop].delete(by) && !isLocked(el, prop)) el[prop] = false;
+    }
+
+    function isLocked(el, prop) {
+        var held = LOCKS.get(el);
+
+        return held !== undefined && held[prop] !== undefined && held[prop].size > 0;
+    }
+
     ns.core = {
         version: 2,
         esc: esc,
@@ -521,6 +556,9 @@
         mintId: mintId,
         envelope: envelope,
         hug: hug,
+        lock: lock,
+        unlock: unlock,
+        isLocked: isLocked,
         HUG_PATH: HUG_PATH
     };
 })();
@@ -544,4 +582,7 @@ export const mount = __core.mount;
 export const mintId = __core.mintId;
 export const envelope = __core.envelope;
 export const hug = __core.hug;
+export const lock = __core.lock;
+export const unlock = __core.unlock;
+export const isLocked = __core.isLocked;
 export const HUG_PATH = __core.HUG_PATH;

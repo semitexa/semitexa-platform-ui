@@ -1529,6 +1529,36 @@ final class FormCollabRuntimeTest extends TestCase
         self::assertSame([['title', 'Flat'], ['address', 'Rynok 1']], $this->editorSees($scenario)['formData']);
     }
 
+    /**
+     * tk-form-hold-and-other-locks-forget-each-other: a form that is being sent disables its lists and buttons until its answer is
+     * here. Somebody else's lock came meanwhile, found the list disabled, and was gone with the answer.
+     */
+    #[Test]
+    public function a_lock_that_comes_while_the_form_is_being_sent_outlives_the_answer(): void
+    {
+        $free = $this->frame($this->feedOf('field-lock', ['title', 'kind']));
+        $this->locks->acquire(self::SCOPE, 'kind', 'alice', 'Alice');
+        $locked = $this->frame($this->feedOf('field-lock', ['title', 'kind']));
+        $kind = function (array ...$steps): bool {
+            $seen = $this->editorSees([
+                'manifest' => self::manifest('field-lock', 'bob', ['title', 'kind']),
+                'inputs' => ['title' => 'Flat', 'kind' => ''],
+                'controls' => ['kind' => ['tag' => 'select', 'options' => [['value' => 'flat', 'selected' => true]]]],
+                'steps' => $steps,
+            ]);
+            self::assertFalse($seen['disabled']['title'], 'nobody holds the other one');
+
+            return $seen['disabled']['kind'];
+        };
+        $sent = ['hold' => 'kind'];
+        $answered = ['free' => 'kind'];
+
+        self::assertTrue($kind($sent, ['snapshot' => $locked], $answered), 'Alice still has it');
+        self::assertFalse($kind($sent, ['snapshot' => $locked], $answered, ['snapshot' => $free]), 'she let go of it');
+        self::assertTrue($kind(['snapshot' => $locked], $sent, ['snapshot' => $free]), 'the form is still being sent');
+        self::assertFalse($kind(['snapshot' => $locked], $sent, ['snapshot' => $free], $answered));
+    }
+
     #[Test]
     public function two_locked_rows_with_the_same_name_and_value_are_both_in_the_form_data(): void
     {
