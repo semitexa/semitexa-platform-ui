@@ -1086,6 +1086,9 @@
         position: relative;
         display: inline-flex;
         align-items: center;
+        /* A word longer than the bar is broken inside it; the bar still asks for its longest word where it is given a choice. */
+        min-inline-size: 0;
+        overflow-wrap: break-word;
         min-height: calc(var(--ui-control-height-md) - 0.5rem);
         padding: 0 var(--ui-space-3);
         border-radius: calc(var(--ui-radius-md, 0.5rem) - 0.1875rem);
@@ -1101,6 +1104,7 @@
     [ui="segmented"] > label:has(> input:checked) { background: var(--ui-surface-raised); color: var(--ui-text-primary); box-shadow: var(--ui-shadow-xs); }
     [ui="segmented"] > label:has(> input:focus-visible) { box-shadow: 0 0 0 2px var(--ui-focus-ring); }
     [ui="segmented"][aria-invalid="true"] { border-color: var(--ui-state-danger); }
+    [ui="segmented"] > label > span { min-inline-size: 0; }
     [ui="segmented"] > label > svg { flex: none; }
     [ui="segmented"] > label > svg + span { margin-inline-start: var(--ui-space-1-5); }
     /* Icons only: the label text stays for assistive technology. */

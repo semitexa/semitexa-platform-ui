@@ -48,6 +48,16 @@ test('options that do not fit go on in a second row, and those that fit stay in 
     await say(bar, [...WORDS, 'До самого кінця мого робочого дня']);
     expect(await drawn(bar)).toMatchObject({ options: 5, rows: 3, inside: true });
 
+    // And so does one that is a single word, which has no place to go on at.
+    await say(bar, [...WORDS, 'Найвідповідальнішийпрацівникмісяця']);
+    expect(await drawn(bar)).toMatchObject({ options: 5, rows: 3, inside: true });
+    expect(await bar.evaluate((el) => {
+        const word = document.createRange();
+        word.selectNodeContents([...el.querySelectorAll('span')].at(-1)!);
+
+        return word.getBoundingClientRect().right <= el.getBoundingClientRect().right;
+    }), 'its letters too, not the box around them alone').toBe(true);
+
     await say(bar, WORDS);
     await place(bar, 'inline-size: 600px');
     expect(await drawn(bar), 'room for them again').toEqual(wide);
