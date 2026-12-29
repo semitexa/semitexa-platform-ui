@@ -44,7 +44,7 @@
     [ui="segmented"] > label > svg + span { margin-inline-start: var(--ui-space-1-5); }
     /* Icons only: the label text stays for assistive technology. */
     [ui="segmented"][ui-icon-only] { flex-wrap: nowrap; }
-    [ui="segmented"][ui-icon-only] > label { padding: 0 var(--ui-space-2); }
+    [ui="segmented"][ui-icon-only] > label { min-inline-size: auto; padding: 0 var(--ui-space-2); }
     [ui="segmented"][ui-icon-only] > label > span {
         position: absolute;
         width: 1px;

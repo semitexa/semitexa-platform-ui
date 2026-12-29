@@ -83,8 +83,14 @@ test('a column that takes its width from the bar is not made wider by it', async
 test('icons stay in one row where the bar around them is short of room', async ({ page }) => {
     await page.goto(PAGE, { waitUntil: 'domcontentloaded' });
     const bar = page.locator('[data-test="segmented"] [ui="segmented"]');
-    await bar.evaluate((el) => el.setAttribute('ui-icon-only', ''));
+    await bar.evaluate((el) => {
+        el.setAttribute('ui-icon-only', '');
+        el.querySelectorAll('label > span').forEach((text) => text.insertAdjacentHTML('beforebegin', '<svg width="16" height="16" viewBox="0 0 24 24" aria-hidden="true"></svg>'));
+    });
+    const icons = () => bar.locator('svg').evaluateAll((drawings) => drawings.map((icon) => Math.round(icon.getBoundingClientRect().width)));
+    expect(await icons()).toEqual([16, 16, 16]);
     await place(bar, 'display: flex; inline-size: 40px');
 
     expect(await drawn(bar)).toMatchObject({ options: 3, rows: 1 });
+    expect(await icons(), 'an icon is not made smaller, or it would be no icon at all').toEqual([16, 16, 16]);
 });
