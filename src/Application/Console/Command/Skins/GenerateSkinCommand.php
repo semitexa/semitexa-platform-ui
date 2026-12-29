@@ -7,8 +7,10 @@ namespace Semitexa\PlatformUi\Application\Console\Command\Skins;
 use Semitexa\Core\Attribute\AsCommand;
 use Semitexa\Core\Attribute\InjectAsReadonly;
 use Semitexa\Core\Support\ProjectRoot;
+use Semitexa\Llm\Application\Service\LlmProviderResolver;
 use Semitexa\Llm\Domain\Contract\LlmProviderInterface;
 use Semitexa\PlatformUi\Application\Service\SkinResolver\Llm\PromptResolverFactory;
+use Semitexa\PlatformUi\Application\Service\SkinResolver\Llm\ProviderCheck;
 use Semitexa\PlatformUi\Application\Service\SkinResolver\Llm\ResolutionResult;
 use Semitexa\Theme\Application\Service\Skin\KnobResolver;
 use Semitexa\Theme\Application\Service\Skin\SkinAlgorithmRegistry;
@@ -17,6 +19,7 @@ use Semitexa\Theme\Application\Service\Skin\SkinManifest;
 use Semitexa\Theme\Application\Service\Skin\TokenEmitter;
 use Semitexa\Theme\Discovery\SkinDiscovery;
 use Symfony\Component\Console\Command\Command;
+use Symfony\Component\Console\Formatter\OutputFormatter;
 use Symfony\Component\Console\Input\InputArgument;
 use Symfony\Component\Console\Input\InputInterface;
 use Symfony\Component\Console\Input\InputOption;
@@ -45,7 +48,7 @@ use Semitexa\Core\Tool\ToolConfirmation;
 final class GenerateSkinCommand extends Command
 {
     #[InjectAsReadonly]
-    protected LlmProviderInterface $llmProvider;
+    protected LlmProviderResolver $providers;
 
     protected function configure(): void
     {
@@ -82,11 +85,13 @@ final class GenerateSkinCommand extends Command
             if (is_string($hex) && $hex !== '') {
                 return $this->fail($output, 'Cannot combine --prompt with <hex> argument. Choose one.');
             }
-            if (!$this->llmProvider->healthCheck()) {
-                return $this->fail($output, "LLM provider '{$this->llmProvider->name()}' at {$this->llmProvider->baseUrl()} is unreachable. Start Ollama or use seed mode: skins:generate balanced \"#rrggbb\".");
+            $llm = $this->providers->provider();
+            $problem = ProviderCheck::problemOf($llm);
+            if ($problem !== null) {
+                return $this->fail($output, $problem . ' Without a model: skins:generate balanced "#rrggbb".');
             }
             try {
-                $resolution = $this->resolvePrompt($prompt);
+                $resolution = $this->resolvePrompt($llm, $prompt);
             } catch (\Throwable $e) {
                 return $this->fail($output, 'LLM resolution failed: ' . $e->getMessage());
             }
@@ -188,15 +193,15 @@ final class GenerateSkinCommand extends Command
         return Command::SUCCESS;
     }
 
-    private function resolvePrompt(string $userPrompt): ResolutionResult
+    private function resolvePrompt(LlmProviderInterface $llm, string $userPrompt): ResolutionResult
     {
-        $factory = new PromptResolverFactory(provider: $this->llmProvider);
+        $factory = new PromptResolverFactory(provider: $llm);
         return $factory->create()->resolve($userPrompt);
     }
 
     private function fail(OutputInterface $output, string $message): int
     {
-        $output->writeln("<error>{$message}</error>");
+        $output->writeln('<error>' . OutputFormatter::escape($message) . '</error>');
         return Command::FAILURE;
     }
 

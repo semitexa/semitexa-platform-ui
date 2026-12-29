@@ -7,7 +7,8 @@ namespace Semitexa\PlatformUi\Application\Console\Command\Skins;
 use Semitexa\Core\Attribute\AsCommand;
 use Semitexa\Core\Attribute\InjectAsReadonly;
 use Semitexa\Core\Support\ProjectRoot;
-use Semitexa\Llm\Domain\Contract\LlmProviderInterface;
+use Semitexa\Llm\Application\Service\LlmProviderResolver;
+use Semitexa\PlatformUi\Application\Service\SkinResolver\Llm\ProviderCheck;
 use Semitexa\PlatformUi\Application\Service\SkinResolver\Llm\RefinementResolver;
 use Semitexa\Theme\Application\Service\Skin\KnobResolver;
 use Semitexa\Theme\Application\Service\Skin\SkinAlgorithmRegistry;
@@ -16,6 +17,7 @@ use Semitexa\Theme\Application\Service\Skin\SkinManifest;
 use Semitexa\Theme\Application\Service\Skin\TokenEmitter;
 use Semitexa\Theme\Discovery\SkinDiscovery;
 use Symfony\Component\Console\Command\Command;
+use Symfony\Component\Console\Formatter\OutputFormatter;
 use Symfony\Component\Console\Input\InputArgument;
 use Symfony\Component\Console\Input\InputInterface;
 use Symfony\Component\Console\Input\InputOption;
@@ -47,7 +49,7 @@ use Symfony\Component\Console\Output\OutputInterface;
 final class RefineSkinCommand extends Command
 {
     #[InjectAsReadonly]
-    protected LlmProviderInterface $llmProvider;
+    protected LlmProviderResolver $providers;
 
     protected function configure(): void
     {
@@ -102,12 +104,16 @@ final class RefineSkinCommand extends Command
         }
         $algorithm = $registry->get($existing->algorithm);
 
+        $askedModel = null;
         try {
             if (is_string($prompt) && $prompt !== '') {
-                if (!$this->llmProvider->healthCheck()) {
-                    return $this->fail($output, $asJson, "LLM provider '{$this->llmProvider->name()}' at {$this->llmProvider->baseUrl()} is unreachable.");
+                $llm = $this->providers->provider();
+                $problem = ProviderCheck::problemOf($llm);
+                if ($problem !== null) {
+                    return $this->fail($output, $asJson, $problem);
                 }
-                $resolver = new RefinementResolver($this->llmProvider);
+                $resolver = new RefinementResolver($llm);
+                $askedModel = $llm->model();
                 $llmOutcome = $resolver->resolve($algorithm, $existing->knobs, $prompt);
                 $deltas = $llmOutcome['deltas'];
                 $rationale = $llmOutcome['rationale'];
@@ -152,7 +158,7 @@ final class RefineSkinCommand extends Command
         if ($source === 'prompt') {
             $historyEntry['prompt'] = $prompt;
             $historyEntry['llm'] = [
-                'model' => $this->llmProvider->model(),
+                'model' => $askedModel,
                 'attempts' => $llmOutcome['attempts'] ?? null,
                 'latency_ms' => $llmOutcome['latency_ms'] ?? null,
             ];
@@ -253,7 +259,7 @@ final class RefineSkinCommand extends Command
                 'error' => $message,
             ], JSON_PRETTY_PRINT), OutputInterface::OUTPUT_RAW);
         } else {
-            $output->writeln("<error>{$message}</error>");
+            $output->writeln('<error>' . OutputFormatter::escape($message) . '</error>');
         }
         return Command::FAILURE;
     }
