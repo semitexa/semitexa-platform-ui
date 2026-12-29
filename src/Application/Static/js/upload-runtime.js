@@ -165,6 +165,7 @@ function connect(fileInput) {
 
     return {
         destroy() {
+            choice++; // a shrink still running sends nothing for a field that is gone
             if (xhr) xhr.abort();
             fileInput.removeEventListener('change', onChange);
             if (form) form.removeEventListener('reset', onReset);
