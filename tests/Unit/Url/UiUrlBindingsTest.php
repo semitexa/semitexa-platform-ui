@@ -90,7 +90,7 @@ final class UiUrlBindingsTest extends TestCase
     public function a_multibyte_value_is_capped_in_bytes_on_a_character_boundary(): void
     {
         UiComponentRegistry::register((new UiComponentMetadataFactory())->fromClass(UrlWideFixture::class));
-        $emoji = str_repeat("\u{1F600}", 200); // 200 characters, 800 bytes
+        $emoji = 'ab' . str_repeat("\u{1F600}", 198); // 200 characters, 794 bytes, and byte 512 is inside one
 
         $effect = UiUrlBindings::effectFor('url.wide', 'uci_url_test_00000002', ['query' => ''], ['query' => $emoji]);
 
@@ -98,7 +98,7 @@ final class UiUrlBindingsTest extends TestCase
         $value = $effect->args['params']['q'];
         self::assertLessThanOrEqual(UiUrlBindings::MAX_VALUE_BYTES, strlen($value), 'UiPatchValidator refuses a value over 512 bytes');
         self::assertSame(1, preg_match('//u', $value), 'still valid UTF-8');
-        self::assertSame(str_repeat("\u{1F600}", 128), $value);
+        self::assertSame('ab' . str_repeat("\u{1F600}", 127), $value);
     }
 }
 

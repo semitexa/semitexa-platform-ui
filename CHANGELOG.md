@@ -5,6 +5,12 @@ Changes to `semitexa/platform-ui` that a consuming application can notice. Secti
 next release tag. This file is machine-read by `update:changelog` and the OS
 "What's new" surface — keep entries short and operator-facing.
 
+## Unreleased
+
+### Fixed
+- On a PHP without the mbstring extension a component that keeps its value in the address (`#[UiUrl]`) died when that value was
+  sent: `mb_strcut()` is in no polyfill.
+
 ## 2026.12.29.1016 — 2026-12-29
 
 ### Added
