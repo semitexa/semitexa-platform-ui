@@ -73,6 +73,24 @@
         };
     }
 
+    /**
+     * The language to write a date in: that of the nearest `lang` around an element, in the way this browser writes it
+     * where it has one (en-GB on a page in English) and with the same letters: Serbian of Montenegro is Latin, Serbian
+     * alone is not. English where there is no language, or the browser does not know it.
+     */
+    function localeOf(node) {
+        var around = node.closest('[lang]');
+        function known(name) {
+            try { return Intl.DateTimeFormat.supportedLocalesOf(name)[0] || ''; } catch (e) { return ''; /* not a language */ }
+        }
+        function letters(name) { return new Intl.Locale(name).maximize().script; }
+        var spoken = known(around ? around.getAttribute('lang') : '') || 'en';
+
+        return (navigator.languages || []).map(known).find(function (own) {
+            return own.replace(/-([A-Z]{2}|\d{3})$/, '') === spoken && letters(own) === letters(spoken);
+        }) || spoken;
+    }
+
     function readCsrfToken() {
         var pairs = document.cookie ? document.cookie.split(/;\s*/) : [];
         for (var i = 0; i < pairs.length; i++) {
@@ -493,6 +511,7 @@
         version: 2,
         esc: esc,
         wordsOf: wordsOf,
+        localeOf: localeOf,
         readCsrfToken: readCsrfToken,
         withCsrf: withCsrf,
         fetchJson: fetchJson,
@@ -515,6 +534,7 @@
 const __core = window.SemitexaUi.core;
 export const esc = __core.esc;
 export const wordsOf = __core.wordsOf;
+export const localeOf = __core.localeOf;
 export const readCsrfToken = __core.readCsrfToken;
 export const withCsrf = __core.withCsrf;
 export const fetchJson = __core.fetchJson;

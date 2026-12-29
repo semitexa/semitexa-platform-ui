@@ -7,6 +7,8 @@
  * import map -> fingerprinted URL) with named exports, AND still populating
  * the window.SemitexaUi.dates shim for any remaining classic consumer.
  */
+import { localeOf } from 'platform-ui/core';
+
 (function () {
   'use strict';
   window.SemitexaUi = window.SemitexaUi || {};
@@ -42,12 +44,9 @@
     return new Date(+m[1], +m[2] - 1, +m[3], m[4] ? +m[4] : 0, m[5] ? +m[5] : 0);
   }
 
-  // Days and months by name, as the language around the component writes them: the nearest `lang`,
-  // English where there is none or the browser does not know it. The grid is a Gregorian one.
+  // Days and months by name, as the language around the component writes them. The grid is a Gregorian one.
   function inLanguageOf(root) {
-    var around = root.closest('[lang]');
-    var locale = 'en';
-    try { locale = Intl.DateTimeFormat.supportedLocalesOf(around ? around.getAttribute('lang') : '')[0] || 'en'; } catch (e) { /* not a language */ }
+    var locale = localeOf(root);
     function written(options) {
       var format = new Intl.DateTimeFormat(locale, Object.assign({ calendar: 'gregory' }, options));
       return function (d) {
