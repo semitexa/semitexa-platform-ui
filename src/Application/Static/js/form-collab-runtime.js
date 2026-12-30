@@ -701,8 +701,9 @@ import { openFeedChannel, mount, envelope, hug, lock, unlock, lift, fasten } fro
             unlock(held, 'disabled', this);
             delete this.lockedInputs[name];
         }
-        // Already disabled and not by a lock: the page's own, left alone.
-        if (locked && lock(input, 'disabled', this)) {
+        // Already disabled and not by a lock: the page's own, left alone. One that has ended
+        // locks nothing: an answer to it may still be on its way, and nobody would let go.
+        if (locked && !this.closed && lock(input, 'disabled', this)) {
             this.lockedInputs[name] = input;
         }
     };

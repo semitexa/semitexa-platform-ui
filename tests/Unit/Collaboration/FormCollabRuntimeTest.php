@@ -1558,6 +1558,24 @@ final class FormCollabRuntimeTest extends TestCase
         self::assertTrue($this->isDisabled(['hold' => 'kind'], $locked, ['unmount' => true]), 'the form is still being sent');
     }
 
+    /** It asked for the field, and was started anew before the answer: Alice had it. The one that ended can let go of nothing. */
+    #[Test]
+    public function an_answer_to_a_script_that_has_ended_locks_nothing(): void
+    {
+        [$locked, $free] = $this->locksOfAlice();
+        $late = [
+            'the field was taken' => ['lock.acquire', 'lock_unavailable', [['focus' => 'kind']]],
+            'the lock was lost' => ['lock.heartbeat', 'lock_lost', [['focus' => 'kind'], ['tick' => true]]],
+        ];
+        foreach ($late as $case => [$event, $reason, $asked]) {
+            $with = ['hold' => [$event], 'replies' => [$event => [['status' => 'rejected', 'reason' => $reason]]]];
+            $before = [...$asked, ['again' => true], $locked, ['answer' => 'oldest']];
+
+            self::assertTrue($this->isDisabledWith($with, ...$before), "$case: Alice still has it");
+            self::assertFalse($this->isDisabledWith($with, ...[...$before, $free]), "$case: she let go of it");
+        }
+    }
+
     /** A submit lifts the lock for a moment, for the browser to read the field. It is put back for whoever has the field then. */
     #[Test]
     public function a_field_that_somebody_still_holds_is_disabled_again_after_a_submit(): void
@@ -1608,7 +1626,16 @@ final class FormCollabRuntimeTest extends TestCase
      */
     private function isDisabled(array ...$steps): bool
     {
-        $seen = $this->editorSees([
+        return $this->isDisabledWith([], ...$steps);
+    }
+
+    /**
+     * @param array<string, mixed> $with more of the scenario
+     * @param array<string, mixed> ...$steps
+     */
+    private function isDisabledWith(array $with, array ...$steps): bool
+    {
+        $seen = $this->editorSees($with + [
             'manifest' => self::manifest('field-lock', 'bob', ['title', 'kind']),
             'inputs' => ['title' => 'Flat', 'kind' => ''],
             'form' => true,
