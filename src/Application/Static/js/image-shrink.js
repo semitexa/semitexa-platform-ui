@@ -32,6 +32,7 @@
  * decoding goes through an object URL.
  */
 import { registerBehavior } from 'platform-ui/behaviors';
+import { lock, unlock } from 'platform-ui/core';
 
 const MAX_EDGE = 2400;
 const QUALITY = 0.86;
@@ -151,8 +152,8 @@ export async function shrinkImages(files, options = {}) {
 }
 
 // Submit buttons a form's shrinking inputs hold, counted per form so two
-// inputs (or two choices) release them only when the last one is done, and
-// each button gets back the disabled state the page gave it.
+// inputs (or two choices) release them only when the last one is done. One
+// that the page has disabled stays that.
 const formHolds = new WeakMap();
 
 function holdSubmitters(form) {
@@ -162,9 +163,9 @@ function holdSubmitters(form) {
         // form.elements and .type, not a selector: a <button> without a type
         // attribute submits too, and a button outside the form joins it by form="".
         const buttons = Array.from(form.elements).filter((e) => e.type === 'submit' || e.type === 'image');
-        hold = { count: 0, before: new Map(buttons.map((b) => [b, b.disabled])) };
+        hold = { count: 0, buttons };
         formHolds.set(form, hold);
-        buttons.forEach((b) => { b.disabled = true; b.setAttribute('aria-busy', 'true'); });
+        buttons.forEach((b) => { lock(b, 'disabled', hold); b.setAttribute('aria-busy', 'true'); });
     }
     hold.count++;
 }
@@ -173,7 +174,7 @@ function releaseSubmitters(form) {
     const hold = form ? formHolds.get(form) : null;
     if (!hold || --hold.count > 0) return;
     formHolds.delete(form);
-    hold.before.forEach((wasDisabled, b) => { b.disabled = wasDisabled; b.removeAttribute('aria-busy'); });
+    hold.buttons.forEach((b) => { unlock(b, 'disabled', hold); b.removeAttribute('aria-busy'); });
 }
 
 registerBehavior({

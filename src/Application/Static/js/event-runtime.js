@@ -49,7 +49,7 @@
 // ('platform-ui/core' -> fingerprinted URL); the import graph guarantees
 // the core is initialized before this executes. This file itself is
 // importable as 'platform-ui/events' (named exports appended at the end).
-import { withCsrf, mount, envelope, hug, wordsOf } from 'platform-ui/core';
+import { withCsrf, mount, envelope, hug, wordsOf, lock as lockControl, unlock, isLocked, withoutLocks } from 'platform-ui/core';
 
 (function () {
     'use strict';
@@ -777,17 +777,16 @@ import { withCsrf, mount, envelope, hug, wordsOf } from 'platform-ui/core';
     function lockFields(hold, focused) {
         markBusy(hold.instanceId);
         eachControl(hold.instanceId, function (ctl, lock) {
-            if (ctl[lock] || (ctl === focused && lock === 'disabled')) hold.others.add(ctl);
-            if (hold.others.has(ctl)) return;
-            ctl[lock] = true;
-            hold.undo.push(function () { ctl[lock] = false; });
+            if ((ctl[lock] && !isLocked(ctl, lock)) || (ctl === focused && lock === 'disabled')) hold.others.add(ctl);
+            if (hold.others.has(ctl) || !lockControl(ctl, lock, hold)) return;
+            hold.undo.push(function () { unlock(ctl, lock, hold); });
         });
     }
 
     /** What is disabled without a hold is spared by it for as long as it is that: the server may enable it with the next patch. */
     function unlockFields(hold) {
         hold.undo.splice(0).forEach(function (undo) { undo(); });
-        eachControl(hold.instanceId, function (ctl, lock) { if (ctl[lock]) hold.others.delete(ctl); });
+        eachControl(hold.instanceId, function (ctl, lock) { if (ctl[lock] && !isLocked(ctl, lock)) hold.others.delete(ctl); });
     }
 
     function eachControl(instanceId, visit) {
@@ -1421,7 +1420,8 @@ import { withCsrf, mount, envelope, hug, wordsOf } from 'platform-ui/core';
      * is what was asked for, if it was one.
      *
      * A form that is held is let go for it: what the server draws disabled is
-     * disabled, and who compares reads every field.
+     * disabled, and who compares reads every field. Any other lock on a control
+     * is lifted while it is changed, for the same reason.
      */
     var updating = 0; // one may be done inside of another
 
@@ -1431,7 +1431,7 @@ import { withCsrf, mount, envelope, hug, wordsOf } from 'platform-ui/core';
         if (updating++ === 0) HELD.forEach(unlockFields);
         emitTransportEvent('semitexa:ui-update:before', detail);
         try {
-            update();
+            withoutLocks(update);
         } finally {
             emitTransportEvent('semitexa:ui-update:after', detail);
             var focused = document.activeElement === had ? null : document.activeElement;
@@ -1747,11 +1747,8 @@ import { withCsrf, mount, envelope, hug, wordsOf } from 'platform-ui/core';
                 return;
             }
             // Whole: with the file input goes the upload that was on its way,
-            // and a submit that waited for it goes on.
+            // and a submit that waited for it goes on (upload-runtime).
             from.replaceWith(to.cloneNode(true));
-            if (from.hasAttribute('data-ui-uploading')) {
-                setTimeout(function () { document.dispatchEvent(new CustomEvent('ui-upload:end')); }, 0);
-            }
             return;
         }
         syncAttributes(from, to);
@@ -1763,9 +1760,10 @@ import { withCsrf, mount, envelope, hug, wordsOf } from 'platform-ui/core';
     }
 
     /**
-     * The upload field of the same name in the same instance. An instance the
-     * template did not name gets another id at every drawing: there the name
-     * alone says it, and no component is compared.
+     * The upload field of the same name in the same instance. The component that
+     * is drawn again keeps its id, and one inside it that the template did not
+     * name gets another at every drawing: there the name alone says it, and no
+     * component is compared.
      */
     function isSameUpload(from, to) {
         var made = /^uci_[0-9a-f]{16}$/;

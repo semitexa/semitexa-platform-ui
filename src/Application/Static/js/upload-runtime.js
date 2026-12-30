@@ -36,6 +36,9 @@ function humanBytes(bytes) {
     return bytes >= 1048576 ? (Math.round((bytes / 1048576) * 10) / 10) + ' MB' : Math.ceil(bytes / 1024) + ' KB';
 }
 
+// Taken off the page with a file on its way: such a field sends it again when it is put back.
+const cutShort = new WeakSet();
+
 function connect(fileInput) {
     const root = fileInput.closest('[data-ui-upload-root]');
     if (!root) return null;
@@ -162,6 +165,7 @@ function connect(fileInput) {
         setTimeout(() => { value.value = ''; if (status) status.textContent = ''; }, 0);
     };
     if (form) form.addEventListener('reset', onReset);
+    if (cutShort.delete(fileInput) && fileInput.files && fileInput.files.length > 0) onChange();
 
     return {
         destroy() {
@@ -169,6 +173,12 @@ function connect(fileInput) {
             if (xhr) xhr.abort();
             fileInput.removeEventListener('change', onChange);
             if (form) form.removeEventListener('reset', onReset);
+            if (!root.hasAttribute('data-ui-uploading')) return;
+            // Left on, the attribute would hold every submit of the form the field is put back into.
+            cutShort.add(fileInput);
+            finish();
+            // Off the page, its event reaches no submit that waited for the file.
+            if (!root.isConnected) document.dispatchEvent(new CustomEvent('ui-upload:end'));
         },
     };
 }

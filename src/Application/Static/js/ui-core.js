@@ -34,6 +34,9 @@
  *   .mintId(prefix, bytes) prefix + random hex (event / correlation ids)
  *   .envelope(o)           the canonical HUG UI event envelope
  *   .hug(body, opts)       POST a body to HUG (CSRF, JSON); { ok, status, data }
+ *   .lock(el, prop, by)    `disabled` or `readOnly` for as long as somebody
+ *   .unlock(el, prop, by)  holds it — see the docblocks below
+ *   .isLocked(el, prop)
  *
  * Load order: assets.json pins this file at body priority 50 — before every
  * other platform-ui runtime (60+). Pages that include runtimes by hand (e.g.
@@ -507,6 +510,77 @@
         });
     }
 
+    // ---- Who holds a control ------------------------------------------------
+
+    var LOCKS = new Map(); // element -> { disabled or readOnly: { by: the holders, own: as the page has it, lifted } }
+
+    /**
+     * Several runtimes disable the controls of one form: one that is being sent, a picture that is made
+     * smaller, somebody else's lock on a field. Each used to take what it found for the page's own state:
+     * a button found disabled by another one was given back disabled, for good.
+     *
+     * A control the page has disabled by itself is left alone: false.
+     */
+    function lock(el, prop, by) {
+        if (!lockOf(el, prop)) {
+            if (el[prop]) return false;
+            if (!LOCKS.has(el)) LOCKS.set(el, {});
+            LOCKS.get(el)[prop] = { by: new Set(), own: false, lifted: true };
+        }
+        lockOf(el, prop).by.add(by);
+        fasten(el, prop);
+
+        return true;
+    }
+
+    /** As the page has it with the last holder. Without a lock of this one, nothing is done. */
+    function unlock(el, prop, by) {
+        var held = lockOf(el, prop);
+        if (!held || !held.by.delete(by) || held.by.size > 0) return;
+        if (!held.lifted) el[prop] = held.own;
+        delete LOCKS.get(el)[prop];
+        if (Object.keys(LOCKS.get(el)).length === 0) LOCKS.delete(el);
+    }
+
+    function isLocked(el, prop) {
+        return lockOf(el, prop) !== undefined;
+    }
+
+    function lockOf(el, prop) {
+        return (LOCKS.get(el) || {})[prop];
+    }
+
+    /** A held control as the page has it, until fasten(): for a form that is read. False: there was nothing to lift. */
+    function lift(el, prop) {
+        var held = lockOf(el, prop);
+        if (!held || held.lifted || !el[prop]) return false;
+        el[prop] = held.own;
+
+        return held.lifted = true;
+    }
+
+    /** Held again if anybody still does, whoever lifted it; what the page has made of it meanwhile is its own. */
+    function fasten(el, prop) {
+        var held = lockOf(el, prop);
+        if (!held) return;
+        if (held.lifted) held.own = el[prop];
+        held.lifted = false;
+        el[prop] = true;
+    }
+
+    /** Every held control as the page has it while `update` changes the page: one it draws disabled stays that. */
+    function withoutLocks(update) {
+        var lifted = [];
+        LOCKS.forEach(function (props, el) {
+            Object.keys(props).forEach(function (prop) { if (lift(el, prop)) lifted.push([el, prop]); });
+        });
+        try {
+            return update();
+        } finally {
+            lifted.forEach(function (one) { fasten(one[0], one[1]); });
+        }
+    }
+
     ns.core = {
         version: 2,
         esc: esc,
@@ -521,6 +595,12 @@
         mintId: mintId,
         envelope: envelope,
         hug: hug,
+        lock: lock,
+        unlock: unlock,
+        isLocked: isLocked,
+        lift: lift,
+        fasten: fasten,
+        withoutLocks: withoutLocks,
         HUG_PATH: HUG_PATH
     };
 })();
@@ -544,4 +624,10 @@ export const mount = __core.mount;
 export const mintId = __core.mintId;
 export const envelope = __core.envelope;
 export const hug = __core.hug;
+export const lock = __core.lock;
+export const unlock = __core.unlock;
+export const isLocked = __core.isLocked;
+export const lift = __core.lift;
+export const fasten = __core.fasten;
+export const withoutLocks = __core.withoutLocks;
 export const HUG_PATH = __core.HUG_PATH;

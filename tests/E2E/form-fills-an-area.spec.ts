@@ -1213,6 +1213,49 @@ test.describe('platform.form says whether it holds changes nobody saved', () => 
         await expect(form).not.toHaveAttribute('data-ui-form-dirty');
     });
 
+    /**
+     * tk-upload-field-put-back-later-holds-its-form: a script takes the field out and puts it back a moment later, into
+     * another place of the form for one. The upload ended with it, and the form waited for that upload for ever.
+     */
+    test('a file field that is put back later sends its file again', async ({ page }) => {
+        const { form, field, input, save, status } = parts(await open(page, 'area', { which: 'upload-form' }));
+        let uploads = 0;
+        await page.route(HUG, async (route) => {
+            if (!(route.request().headers()['content-type'] ?? '').startsWith('multipart/')) return route.continue();
+            // The first is on its way until the page gives it up.
+            if (++uploads > 1) await route.continue();
+        });
+        await field('avatar').locator('input[type="file"]').setInputFiles(png);
+        await expect.poll(() => uploads).toBe(1);
+
+        const without = await field('avatar').evaluate(async (el) => {
+            const [root, place, next] = [el.querySelector('[data-ui-upload-root]')!, el.parentNode!, el.nextSibling];
+            el.remove();
+            await new Promise((later) => setTimeout(later, 50));
+            const uploading = root.hasAttribute('data-ui-uploading');
+            place.insertBefore(el, next);
+
+            return uploading;
+        });
+        expect(without, 'off the page nothing is on its way').toBe(false);
+
+        await expect(input('avatar')).toHaveValue(/^sc1\./);
+        await expect(form.locator('[data-ui-uploading]')).toHaveCount(0);
+        expect(uploads).toBe(2);
+        await save.click();
+        await expect(status).toHaveText(/^Saved me\.png/);
+
+        // One that was there when the field went is not sent again.
+        await field('avatar').evaluate(async (el) => {
+            const [place, next] = [el.parentNode!, el.nextSibling];
+            el.remove();
+            await new Promise((later) => setTimeout(later, 50));
+            place.insertBefore(el, next);
+        });
+        await settled(page);
+        expect(uploads).toBe(2);
+    });
+
     test('a file field without a file holds none, also after one that was saved', async ({ page }) => {
         const { form, field, input, save } = parts(await open(page, 'area', { which: 'upload-form' }));
         const target = { instance: await instance(form) };
@@ -1785,6 +1828,45 @@ test.describe('platform.form is held until all of its answer is here', () => {
         expect(await but(page, /later/)).toEqual(['dirty true', 'answered: held', 'setText: held', 'dirty false', 'dispatch: free']);
     });
 
+    /** tk-form-hold-and-other-locks-forget-each-other: the button was given back as it was found, which was held. */
+    for (const [what, first] of [['is ready after the answer', 'answer'], ['is ready before the answer', 'picture']] as const) {
+        test(`a picture picked while the form is on its way that ${what} leaves it of use`, async ({ page }) => {
+            const { form, input, save } = parts(await open(page, 'area', { which: 'lifecycle' }));
+            let [answerNow, readNow] = [() => {}, () => {}];
+            const after = new Promise<void>((done) => { answerNow = done; });
+            const read = new Promise<void>((done) => { readNow = done; });
+            await page.exposeFunction('read', () => read);
+            await form.locator('[data-ui-form-fields]').evaluate((el) => {
+                // The picture is read through an image of its own (image-shrink.js), which has not loaded until then.
+                window.Image = class extends window.Image {
+                    set src(url: string) { void (window as unknown as { read(): Promise<void> }).read().then(() => { super.src = url; }); }
+                };
+                el.insertAdjacentHTML('beforeend', '<input type="file" id="photo" accept="image/*" ui-behavior="photo-shrink"><button id="off" disabled>Off</button>');
+            });
+            await answer(page, ({ semanticEvent }) => (semanticEvent === 'platform.form.submit' ? { ...patches(), after } : patches()), 'on the page\'s stream');
+            await input('newsletter_email').fill('ada@example.test');
+            await save.click();
+            await expect(form).toHaveAttribute('aria-busy', 'true');
+            // As large as a photo, so that it is read at all.
+            await form.locator('#photo').setInputFiles({ ...png, buffer: Buffer.concat([png.buffer, Buffer.alloc(2 * 1024 * 1024)]) });
+            await expect(form.locator('#off'), 'held for the picture too').toHaveAttribute('aria-busy', 'true');
+
+            if (first === 'answer') {
+                answerNow();
+                await expect(form).not.toHaveAttribute('aria-busy');
+                await expect(save, 'the picture is not ready').toBeDisabled();
+                readNow();
+            } else {
+                readNow();
+                await expect(form.locator('#off')).not.toHaveAttribute('aria-busy');
+                await expect(save, 'the answer is not here').toBeDisabled();
+                answerNow();
+            }
+            await expect(save).toBeEnabled();
+            await expect(form.locator('#off'), 'the page\'s own').toBeDisabled();
+        });
+    }
+
     test('a stream that does not bring the rest holds it for no longer than two seconds', async ({ page }) => {
         const { form, input, save } = parts(await open(page, 'area', { which: 'lifecycle' }));
         const target = { instance: await instance(form) };
@@ -1879,6 +1961,33 @@ test.describe('platform.form is held until all of its answer is here', () => {
         await expect.poll(() => but(page, /later|dirty/)).toEqual(['answered: held', 'morph: held', 'setValue: held', 'morph: held', 'dispatch: free, category, channels, summary']);
         await expect(input('category')).toBeEnabled();
         await expect(input('summary')).toBeEditable();
+    });
+
+    /** tk-form-hold-and-other-locks-forget-each-other: with another holder left, what was drawn passed for a lock of the form. */
+    test('what an answer disables under the lock of another script is disabled when both have let go', async ({ page }) => {
+        const { form, input, save } = parts(await open(page, 'area'));
+        const target = { instance: await instance(form) };
+        const drawn = await form.evaluate((el) => {
+            const copy = el.cloneNode(true) as Element;
+            copy.querySelector('select[name="category"]')!.setAttribute('disabled', '');
+
+            return copy.outerHTML;
+        });
+        const another = (what: 'lock' | 'unlock') => form.evaluate((root, what) => {
+            const { core } = (window as unknown as { SemitexaUi: { core: Record<string, (el: Element, prop: string, by: unknown) => void> } }).SemitexaUi;
+            for (const name of ['category', 'channels[]']) core[what](root.querySelector(`select[name="${name}"]`)!, 'disabled', document);
+        }, what);
+        await another('lock');
+        await answer(page, () => patches({ op: 'morph', target, value: drawn }, { op: 'dispatch', target, value: 'ui-form:accepted' }), 'on the page\'s stream');
+        await watched(form);
+        await save.click();
+        await expect.poll(() => but(page, /later|dirty/)).toEqual(['answered: held', 'morph: held', 'dispatch: free']);
+        await expect(input('category')).toBeDisabled();
+        await expect(input('channels')).toBeDisabled();
+
+        await another('unlock');
+        await expect(input('channels')).toBeEnabled();
+        await expect(input('category'), 'the server\'s own').toBeDisabled();
     });
 
     test('a patch that comes before the answer leaves it held, and what is of use meanwhile of use', async ({ page }) => {

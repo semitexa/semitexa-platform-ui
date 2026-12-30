@@ -87,7 +87,7 @@
 // ES module: the live-feed transport + CSRF plumbing arrive through the
 // import map ('platform-ui/core' -> fingerprinted URL); the import graph
 // guarantees the core is initialized before this executes.
-import { openFeedChannel, mount, envelope, hug } from 'platform-ui/core';
+import { openFeedChannel, mount, envelope, hug, lock, unlock, lift, fasten } from 'platform-ui/core';
 
 (function () {
     'use strict';
@@ -696,15 +696,15 @@ import { openFeedChannel, mount, envelope, hug } from 'platform-ui/core';
 
     /** Disable (or free) one managed input, remembering that the lock did it. */
     CollabForm.prototype.setInputLocked = function (name, input, locked) {
-        if (locked) {
-            // Already disabled and not by a lock: the page's own, left alone.
-            if (!input.disabled) {
-                input.disabled = true;
-                this.lockedInputs[name] = true;
-            }
-        } else if (this.lockedInputs[name]) {
-            input.disabled = false;
+        var held = this.lockedInputs[name];
+        if (held && (!locked || held !== input)) {
+            unlock(held, 'disabled', this);
             delete this.lockedInputs[name];
+        }
+        // Already disabled and not by a lock: the page's own, left alone. One that has ended
+        // locks nothing: an answer to it may still be on its way, and nobody would let go.
+        if (locked && !this.closed && lock(input, 'disabled', this)) {
+            this.lockedInputs[name] = input;
         }
     };
 
@@ -1748,9 +1748,8 @@ import { openFeedChannel, mount, envelope, hug } from 'platform-ui/core';
             if (input && input.form === form) {
                 posted[name] = true;
             }
-            if (input && this.lockedInputs[name] && input.disabled && input.form === form) {
-                input.disabled = false;
-                this.submitUnlocked.push({ name: name, input: input });
+            if (input && this.lockedInputs[name] === input && input.form === form && lift(input, 'disabled')) {
+                this.submitUnlocked.push(input);
             }
         }
         setTimeout(function () {
@@ -1765,13 +1764,7 @@ import { openFeedChannel, mount, envelope, hug } from 'platform-ui/core';
     };
 
     CollabForm.prototype.relockAfterSubmit = function () {
-        var unlocked = this.submitUnlocked;
-        this.submitUnlocked = [];
-        for (var i = 0; i < unlocked.length; i++) {
-            if (this.lockedInputs[unlocked[i].name]) {
-                unlocked[i].input.disabled = true;
-            }
-        }
+        this.submitUnlocked.splice(0).forEach(function (input) { fasten(input, 'disabled'); });
     };
 
     CollabForm.prototype.emitPresencePing = function () {
@@ -1998,6 +1991,11 @@ import { openFeedChannel, mount, envelope, hug } from 'platform-ui/core';
             this.heartbeatTimer = null;
         }
         this.relockAfterSubmit();
+        // The one that is started next for this form holds them itself, if anybody still has them.
+        for (var name in this.lockedInputs) {
+            unlock(this.lockedInputs[name], 'disabled', this);
+        }
+        this.lockedInputs = Object.create(null);
         for (var i = 0; i < this.formListeners.length; i++) {
             var l = this.formListeners[i];
             l.form.removeEventListener(l.type, l.listener, l.capture);
