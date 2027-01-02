@@ -5,7 +5,7 @@ Changes to `semitexa/platform-ui` that a consuming application can notice. Secti
 next release tag. This file is machine-read by `update:changelog` and the OS
 "What's new" surface — keep entries short and operator-facing.
 
-## Unreleased
+## 2027.01.02.1823 — 2027-01-02
 
 ### Added
 - A table wider than its place keeps its first column and its actions in sight, and the rest scrolls between them: `platform.grid`, and so every CRUD
