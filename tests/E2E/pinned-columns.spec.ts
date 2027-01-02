@@ -276,6 +276,16 @@ test.describe('platform-ui · pinned columns', () => {
             const tinted = under.split(',').map((value, i) => Math.round(Number(value) * 0.75 + [200, 30, 90][i] * 0.25)).join();
             expect(apart([tinted, ...cells]), `a colour of the cells: ${tinted} ${cells.join(' ')}`).toBeLessThanOrEqual(2);
 
+            // In a narrow place the actions scroll with the rest, and the colour of a row is on them once.
+            const narrow = await table(page, mode, 'wide', 400);
+            await narrow.locator('tbody tr:nth-child(4)').evaluate((tr) => { tr.style.background = 'rgb(200 30 90 / 0.25)'; });
+            await scrollTo(narrow, await furthest(narrow));
+            for (const row of ['tbody tr:nth-child(2)', 'tbody tr:nth-child(4)']) {
+                const seen = await colours(page, await emptyPlaces(narrow, row));
+                expect(seen.length).toBeGreaterThan(3);
+                expect(apart(seen), `let go: ${seen.join(' ')}`).toBeLessThanOrEqual(2);
+            }
+
             for (const fill of [false, true]) {
                 const rows = await grid(page, { mode, fill });
                 await scrollTo(rows, 300);

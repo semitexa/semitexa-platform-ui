@@ -23,9 +23,19 @@
  */
 @property --pin-bar { syntax: "<color>"; inherits: true; initial-value: transparent; }
 
-/* A pinned cell has the colour of its row, unless anything else gives it one: the styles of plain HTML too. */
+/* A cell that is held now has the colour of its row, unless anything else gives it one: the styles of plain HTML too. */
 @layer platform-ui.reset.pins {
-    :where([ui-pins][ui-scrolls] > table > * > tr > [ui-pin]) { background-color: inherit; }
+    @media screen {
+        :where(
+            [ui-pins][ui-scrolls~="start-1"] > table > * > tr > [ui-pin="start-1"],
+            [ui-pins][ui-scrolls~="start-2"] > table > * > tr > [ui-pin="start-2"],
+            [ui-pins][ui-scrolls~="start-3"] > table > * > tr > [ui-pin="start-3"],
+            [ui-pins][ui-scrolls~="start-4"] > table > * > tr > [ui-pin="start-4"],
+            [ui-pins][ui-scrolls~="end-1"] > table > * > tr > [ui-pin="end-1"],
+            [ui-pins][ui-scrolls~="end-2"] > table > * > tr > [ui-pin="end-2"],
+            [ui-pins][ui-scrolls~="end-3"] > table > * > tr > [ui-pin="end-3"]
+        ) { background-color: inherit; }
+    }
 }
 
 @layer platform-ui.primitives {
