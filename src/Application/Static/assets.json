@@ -60,6 +60,22 @@
       "position": "head",
       "priority": 43
     },
+    "css/pinned-columns.css": {
+      "scope": "page",
+      "position": "head",
+      "priority": 46
+    },
+    "js/pinned-columns.js": {
+      "scope": "page",
+      "position": "body",
+      "priority": 71,
+      "attributes": {
+        "type": "module"
+      },
+      "dependencies": [
+        "platform-ui:css:pinned-columns"
+      ]
+    },
     "css/form.css": {
       "scope": "page",
       "position": "head",
@@ -119,7 +135,10 @@
       "priority": 71,
       "attributes": {
         "type": "module"
-      }
+      },
+      "dependencies": [
+        "platform-ui:js:pinned-columns"
+      ]
     },
     "js/app-shell.js": {
       "scope": "page",

@@ -1,0 +1,40 @@
+{#- More columns than fit: the checkboxes, the name and the menu of a row stay, the rest scrolls between them. -#}
+{%- set people = [
+    {name: 'Jane Doe', company: 'Acme Industries', email: 'jane@acme.test', phone: '+1 202 555 0142', city: 'Washington', plan: 'Business', seats: '24', renews: '12 Mar 2027', total: '$1,200.00'},
+    {name: 'Oleksandra Bondarenko-Kovalchuk', company: 'Northern Lights Logistics', email: 'oleksandra@northern.test', phone: '+380 44 555 0117', city: 'Kyiv', plan: 'Enterprise', seats: '310', renews: '1 Sep 2027', total: '$18,600.00'},
+    {name: 'John Roe', company: 'Roe & Sons', email: 'john@roe.test', phone: '+44 20 7946 0958', city: 'London', plan: 'Starter', seats: '3', renews: '30 Jan 2027', total: '$90.00'},
+    {name: 'Ann Lee', company: 'Lee Studio', email: 'ann@lee.test', phone: '+65 5550 0173', city: 'Singapore', plan: 'Business', seats: '12', renews: '18 Jun 2027', total: '$600.00'},
+] -%}
+{%- set all %}<input type="checkbox" aria-label="Select every account">{% endset -%}
+{%- set rows = [] -%}
+{%- for person in people -%}
+    {%- set check %}<input type="checkbox" aria-label="Select {{ person.name }}"{{ loop.index == 2 ? ' checked' }}>{% endset -%}
+    {%- set menu -%}
+        <div ui-behavior="menu" ui-menu="pos: bottom-end">
+            <button type="button" ui="button" ui-variant="ghost" ui-size="sm" ui-behavior-toggle aria-label="Actions for {{ person.name }}">{{ icon('ellipsis', {size: 16}) }}</button>
+            <div ui-behavior-content>
+                <button type="button" ui-behavior-item>Open</button>
+                <button type="button" ui-behavior-item>Send an invoice</button>
+                <hr>
+                <button type="button" ui-behavior-item>Suspend</button>
+            </div>
+        </div>
+    {%- endset -%}
+    {%- set rows = rows|merge([person|merge({select: check, actions: menu})]) -%}
+{%- endfor -%}
+{{ component('platform.table', props|default({})|merge({
+    columns: [
+        {key: 'select', label: all},
+        {key: 'name', label: 'Name'},
+        {key: 'company', label: 'Company'},
+        {key: 'email', label: 'Email'},
+        {key: 'phone', label: 'Phone'},
+        {key: 'city', label: 'City'},
+        {key: 'plan', label: 'Plan'},
+        {key: 'seats', label: 'Seats', align: 'end'},
+        {key: 'renews', label: 'Renews'},
+        {key: 'total', label: 'Total', align: 'end'},
+        {key: 'actions', label: 'Actions'},
+    ],
+    rows: rows,
+})) }}

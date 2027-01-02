@@ -1,16 +1,36 @@
 {#
  # platform.table — data-driven table. No events.
  #
- # Props: columns (list of { key, label?, align? }), rows (list of assoc
+ # Props: columns (list of { key, label?, align?, pin? }), rows (list of assoc
  # arrays keyed by column key), caption (optional string), density
  # (compact|comfortable), striped (bool), hover (bool, default true),
  # variant (plain drops the frame).
  # Slots: toolbar (above the table), empty (shown when rows is empty).
+ #
+ # Pinned columns (css/pinned-columns.css): the first one that is not the
+ # checkboxes (`select`), with them, and `actions`, unless a column's `pin`
+ # says start, end or none. `_pins` is the `ui-pin` of each column, counted
+ # from the edge it stays at. The only column of a table has nothing to stay
+ # beside; its box says `ui-pins` all the same, for the ones a live update
+ # may bring.
  #}
 {%- set _columns = columns|default([]) -%}
 {%- set _rows = rows|default([]) -%}
 {%- set _toolbar = slot('toolbar')|trim -%}
 {%- set _empty = slot('empty')|trim -%}
+{%- set _first = (_columns|first).key|default('') == 'select' ? 1 : 0 -%}
+{%- set _sides = [] -%}
+{%- for col in _columns|length > 1 ? _columns : [] -%}
+    {%- set _sides = _sides|merge([col.pin|default(null) ?: (loop.index0 == _first ? 'start' : (col.key|default('') == 'actions' ? 'end' : 'none'))]) -%}
+{%- endfor -%}
+{%- if _first == 1 and 'start' in _sides and not (_columns|first).pin|default(null) -%}{%- set _sides = ['start']|merge(_sides|slice(1)) -%}{%- endif -%}
+{%- set _select = _first == 1 and _sides|first == 'start' -%}
+{%- set _pins = [] -%}
+{%- for side in _sides -%}
+    {%- set _place = side == 'start' ? _sides|slice(0, loop.index)|filter(s => s == 'start')|length : (side == 'end' ? _sides|slice(loop.index0)|filter(s => s == 'end')|length : 0) -%}
+    {%- set _pins = _pins|merge([_place > 0 and _place <= (side == 'start' ? 4 : 3) ? side ~ '-' ~ _place : '']) -%}
+{%- endfor -%}
+{{- asset_require('platform-ui:js:pinned-columns') -}}
 <div data-ui-component="platform.table" ui-component="table"
 {%- if density|default(null) %} ui-density="{{ density }}"{% endif -%}
 {%- if variant|default(null) %} ui-variant="{{ variant }}"{% endif -%}
@@ -19,13 +39,14 @@
 >
 {%- if _toolbar %}<div ui-table="toolbar">{{ _toolbar|raw }}</div>{% endif -%}
     {#- A keyboard-reachable scroll region: wide tables scroll inside their frame. -#}
-    <div ui-table="scroll" tabindex="0" role="region" aria-label="{{ caption|default('Table') }}">
+    <div ui-table="scroll" ui-pins="{{ _select ? 'select' }}" tabindex="0" role="region" aria-label="{{ caption|default('Table') }}">
     <table ui-table="grid">
         {%- if caption|default(null) %}<caption>{{ caption }}</caption>{% endif -%}
         <thead>
             <tr>
                 {%- for col in _columns -%}
-                    <th scope="col"{% if col.align|default(null) %} ui-align="{{ col.align }}"{% endif %}>{{ col.label|default(col.key) }}</th>
+                    {%- set _pin = _pins[loop.index0]|default('') -%}
+                    <th scope="col"{% if col.align|default(null) %} ui-align="{{ col.align }}"{% endif %}{% if _pin %} ui-pin="{{ _pin }}"><div ui-pin-box>{{ col.label|default(col.key) }}</div>{% else %}>{{ col.label|default(col.key) }}{% endif %}</th>
                 {%- endfor -%}
             </tr>
         </thead>
@@ -36,7 +57,8 @@
                 {%- for row in _rows -%}
                     <tr>
                         {%- for col in _columns -%}
-                            <td{% if col.align|default(null) %} ui-align="{{ col.align }}"{% endif %}>{{ row[col.key] ?? '' }}</td>
+                            {%- set _pin = _pins[loop.index0]|default('') -%}
+                            <td{% if col.align|default(null) %} ui-align="{{ col.align }}"{% endif %}{% if _pin %} ui-pin="{{ _pin }}"><div ui-pin-box>{{ row[col.key] ?? '' }}</div>{% else %}>{{ row[col.key] ?? '' }}{% endif %}</td>
                         {%- endfor -%}
                     </tr>
                 {%- endfor -%}

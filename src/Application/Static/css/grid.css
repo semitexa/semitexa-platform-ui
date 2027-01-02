@@ -9,6 +9,16 @@
     [data-ui-grid-filters-toggle] { display: none; }
     [data-ui-grid-v2] { container-name: ui-grid; }
 
+    /* Scrolled sideways under its pinned columns (css/pinned-columns.css), a row's line belongs to its
+       cells: the one a collapsed table draws for all of it at once does not stay with a pinned cell. */
+    [data-ui-grid-v2] [data-ui-grid-scroll][ui-scrolls] > table {
+        border-collapse: separate !important;
+        border-spacing: 0;
+        & > tbody > tr > td { border-block-start: 1px solid var(--ui-border-subtle); --pin-above: -1px; }
+        /* Each whole in its line; one longer than its column may be goes on in the next. */
+        & [data-ui-grid-row-action] { display: inline-block; }
+    }
+
     @container ui-grid (min-width: 0) {
         [data-ui-grid-v2]:is([ui-fill] > *, [ui-fill] > :only-child > *) {
             & [data-ui-grid-empty] {
@@ -34,7 +44,12 @@
                 /* The colour of its row over the panel's: a skin's sunken surface may be half transparent. */
                 background: linear-gradient(var(--ui-surface-sunken), var(--ui-surface-sunken)), var(--ui-surface-panel);
                 box-shadow: 0 1px 0 var(--ui-border-subtle);
+                --pin-surface: linear-gradient(var(--ui-surface-sunken), var(--ui-surface-sunken));
+                --pin-tint: none;
             }
+            /* Under a pinned cell of the header go the others, and a line below them would show beside its own. */
+            & [ui-scrolls] thead th { box-shadow: inset 0 -1px 0 var(--ui-border-subtle); }
+            & [ui-scrolls] tbody > tr:first-child > td { border-block-start: 0; }
         }
     }
 

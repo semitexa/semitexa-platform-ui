@@ -61,7 +61,8 @@ final class UiFieldSet
     {
         $columns = [];
         foreach ($this->onList() as $field) {
-            $columns[] = UiFieldTypes::for($field)->column($field);
+            $column = UiFieldTypes::for($field)->column($field);
+            $columns[] = $field->pin === null ? $column : ['pin' => $field->pin] + $column;
         }
         $filters = [];
         foreach ($this->fields as $field) {

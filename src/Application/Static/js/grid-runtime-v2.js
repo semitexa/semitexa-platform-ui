@@ -124,6 +124,7 @@ import { withCsrf, openFeedChannel, mount, localeOf, wordsOf as wordsIn } from '
                     variants: col.variants && typeof col.variants === 'object' ? col.variants : null,
                     labels: col.labels && typeof col.labels === 'object' ? col.labels : null,
                     href: typeof col.href === 'string' ? col.href : '',
+                    pin: col.pin === 'start' || col.pin === 'end' || col.pin === 'none' ? col.pin : null,
                 };
             });
         }
@@ -143,8 +144,29 @@ import { withCsrf, openFeedChannel, mount, localeOf, wordsOf as wordsIn } from '
                     format: format,
                     variants: null,
                     href: typeof f.href === 'string' ? f.href : '',
+                    pin: null,
                 };
             });
+    }
+
+    // The columns that stay in sight while the rest scrolls (css/pinned-columns.css), counted from the
+    // edge each stays at. Unless a column says otherwise: the first one that tells the rows apart, which
+    // an id drawn as an id does to nobody, with the checkboxes before it, and the actions at the end.
+    function pinsOf(columns, idField, selectable, hasActions) {
+        var first = columns.length > 1 && columns[0].field === idField && columns[0].format === 'mono' ? 1 : 0;
+        // A column that is the only one has nothing to stay beside.
+        var alone = columns.length === 1 && !hasActions;
+        var sides = columns.map(function (col, i) { return alone ? 'none' : col.pin || (i === first ? 'start' : 'none'); });
+        var pins = { select: null, columns: sides.map(function () { return null; }), actions: null };
+        var start = 0;
+        var end = 0;
+        if (selectable && sides.indexOf('start') >= 0) pins.select = 'start-' + (++start);
+        sides.forEach(function (side, i) { if (side === 'start' && start < 4) pins.columns[i] = 'start-' + (++start); });
+        if (hasActions) pins.actions = 'end-' + (++end);
+        for (var i = sides.length - 1; i >= 0; i--) {
+            if (sides[i] === 'end' && end < 3) pins.columns[i] = 'end-' + (++end);
+        }
+        return pins;
     }
 
     function defaultOperatorFor(operators) {
@@ -160,7 +182,7 @@ import { withCsrf, openFeedChannel, mount, localeOf, wordsOf as wordsIn } from '
     // their light hex fallbacks always won — and controls without a background
     // took the browser's grey in dark mode.
     // ------------------------------------------------------------------
-    var TH_STYLE = 'text-align:left;padding:0.5rem 0.75rem;font-size:0.8125rem;font-weight:500;';
+    var TH_STYLE = 'text-align:start;padding:0.5rem 0.75rem;font-size:0.8125rem;font-weight:500;';
     var TD_STYLE = 'padding:0.5rem 0.75rem;font-size:0.8125rem;';
     var BUTTON_STYLE = 'padding:0.25rem 0.625rem;border:1px solid var(--ui-border-subtle);background:var(--ui-surface-raised);border-radius:var(--ui-radius-sm);font-size:0.8125rem;cursor:pointer;color:inherit;';
     // One height for every control in the filter bar, the theme's, as components.css sizes its
@@ -205,6 +227,14 @@ import { withCsrf, openFeedChannel, mount, localeOf, wordsOf as wordsIn } from '
         }
         if (typeof text === 'string') node.textContent = text;
         return node;
+    }
+
+    // Where a cell's content goes: into the cell, or, in a pinned column, into the box that keeps it from
+    // taking the whole screen.
+    function contentOf(cell, pin) {
+        if (!pin) return cell;
+        cell.setAttribute('ui-pin', pin);
+        return cell.appendChild(el('div', { 'ui-pin-box': '' }));
     }
 
     // A stored moment (UTC ISO) or date, written in the page's language but
@@ -363,6 +393,7 @@ import { withCsrf, openFeedChannel, mount, localeOf, wordsOf as wordsIn } from '
             : ((contract.ui && typeof contract.ui.idField === 'string') ? contract.ui.idField : null);
         // Row selection exists only for a bulk action, over rows that have an id.
         var selectable = serverBulk.length > 0 && gridIdField !== null;
+        var pins = pinsOf(columns, gridIdField, selectable, rowActions.length > 0 || serverRow.length > 0);
         var selected = {};          // id → true, only ids on the current page
         var pendingAction = null;   // {scope, timer} while an action runs
         var pageWindow = (ui.client && typeof ui.client.pageWindowSize === 'number')
@@ -631,6 +662,7 @@ import { withCsrf, openFeedChannel, mount, localeOf, wordsOf as wordsIn } from '
             r.paginationText = el('p', { 'data-ui-grid-pagination-text': '', 'ui-text': 'muted', style: 'margin:0;font-size:0.8125rem;' });
 
             var panel = el('div', { 'data-ui-grid-scroll': '', 'sx-surface': 'panel', 'sx-radius': 'md', style: 'overflow:auto;' });
+            if (pins.select || pins.actions || pins.columns.some(Boolean)) panel.setAttribute('ui-pins', pins.select ? 'select' : '');
             r.scroll = panel;
             var table = el('table', { style: 'width:100%;border-collapse:collapse;' });
             var thead = el('thead', null);
@@ -644,13 +676,14 @@ import { withCsrf, openFeedChannel, mount, localeOf, wordsOf as wordsIn } from '
                     if (on) currentIds().forEach(function (id) { selected[id] = true; });
                     syncSelection();
                 });
-                selTh.appendChild(r.selectAll);
+                contentOf(selTh, pins.select).appendChild(r.selectAll);
                 headRow.appendChild(selTh);
             }
             r.sortHeaders = {};
-            columns.forEach(function (col) {
+            columns.forEach(function (col, i) {
                 var sortable = sortFields.indexOf(col.field) >= 0;
                 var th = el('th', { 'ui-text': 'label', style: TH_STYLE });
+                var holds = contentOf(th, pins.columns[i]);
                 if (sortable) {
                     var link = el('a', {
                         'data-ui-grid-sort': '',
@@ -666,15 +699,17 @@ import { withCsrf, openFeedChannel, mount, localeOf, wordsOf as wordsIn } from '
                         toggleSort(col.field);
                     });
                     th.setAttribute('aria-sort', 'none');
-                    th.appendChild(link);
+                    holds.appendChild(link);
                     r.sortHeaders[col.field] = { th: th, indicator: indicator };
                 } else {
-                    th.textContent = col.label;
+                    holds.textContent = col.label;
                 }
                 headRow.appendChild(th);
             });
             if (rowActions.length > 0 || serverRow.length > 0) {
-                headRow.appendChild(el('th', { 'ui-text': 'label', style: TH_STYLE }, word('actions', 'Actions')));
+                var actionsTh = el('th', { 'ui-text': 'label', style: TH_STYLE });
+                contentOf(actionsTh, pins.actions).textContent = word('actions', 'Actions');
+                headRow.appendChild(actionsTh);
             }
             thead.appendChild(headRow);
             table.appendChild(thead);
@@ -1037,11 +1072,12 @@ import { withCsrf, openFeedChannel, mount, localeOf, wordsOf as wordsIn } from '
 
         function rowActionsCell(row) {
             var td = el('td', { style: TD_STYLE + 'white-space:nowrap;' });
+            var holds = contentOf(td, pins.actions);
             rowActions.forEach(function (action, index) {
-                if (index > 0) td.appendChild(document.createTextNode(' '));
+                if (index > 0) holds.appendChild(document.createTextNode(' '));
                 if (typeof action.href === 'string') {
                     var href = inPageLocale(interpolateHref(action.href, row), localePrefix);
-                    if (href !== '') td.appendChild(el('a', { 'data-ui-grid-row-action': action.label, href: href, style: LINK_CELL_STYLE }, action.label));
+                    if (href !== '') holds.appendChild(el('a', { 'data-ui-grid-row-action': action.label, href: href, style: LINK_CELL_STYLE }, action.label));
                     return;
                 }
                 var route = interpolateHref(action.route, row);
@@ -1053,15 +1089,15 @@ import { withCsrf, openFeedChannel, mount, localeOf, wordsOf as wordsIn } from '
                         if (ok) sendAction(btn, route, typeof action.method === 'string' ? action.method : 'POST');
                     });
                 });
-                td.appendChild(btn);
+                holds.appendChild(btn);
             });
             var rowServerId = gridIdField && row && row[gridIdField] != null ? String(row[gridIdField]) : '';
             if (rowServerId !== '') {
                 serverRow.forEach(function (action) {
-                    if (td.firstChild) td.appendChild(document.createTextNode(' '));
+                    if (holds.firstChild) holds.appendChild(document.createTextNode(' '));
                     var sbtn = serverButton(action, { 'data-ui-grid-row-action': action.label });
                     sbtn.addEventListener('click', function () { runServerAction(action, 'row', [rowServerId], row); });
-                    td.appendChild(sbtn);
+                    holds.appendChild(sbtn);
                 });
             }
             return td;
@@ -1388,21 +1424,31 @@ import { withCsrf, openFeedChannel, mount, localeOf, wordsOf as wordsIn } from '
             // Resource DTO) names it in its `ui` block.
             var idField = (contract.output && typeof contract.output.idField === 'string') ? contract.output.idField
                 : ((contract.ui && typeof contract.ui.idField === 'string') ? contract.ui.idField : null);
-            var before = {};
+            var idOf = function (row) { return idField && row && row[idField] != null ? String(row[idField]) : null; };
+            // A row that stays has the id and the content of one that is asked for.
+            var keyOf = function (id, sig) { return id + '\n' + sig; };
+            var asked = rows.map(function (row) { return keyOf(idOf(row), JSON.stringify(row)); });
+            var wanted = new Set(asked);
+            var before = new Map();
             var hadRows = refs.tbody.children.length > 0;
-            Array.prototype.forEach.call(refs.tbody.children, function (tr) {
+            Array.prototype.slice.call(refs.tbody.children).forEach(function (tr) {
                 var id = tr.getAttribute('data-ui-grid-row-id');
-                if (id !== null && typeof tr.__uiRowSig === 'string') before[id] = tr;
+                var key = keyOf(id, tr.__uiRowSig);
+                if (id !== null && wanted.has(key) && !before.has(key)) before.set(key, tr);
             });
             // A view change (sort, page, filter) is a new page, not an update.
             var live = hadRows && root.getAttribute('data-ui-grid-v2-state') !== 'loading';
-            rows.forEach(function (row, index) {
-                var id = idField && row && row[idField] != null ? String(row[idField]) : null;
-                var sig = JSON.stringify(row);
-                var kept = id !== null ? before[id] : null;
-                var tr;
-                if (kept && kept.__uiRowSig === sig) {
-                    tr = kept;
+            // Other browsers keep in place what the visitor looks at. Safari does not, and forgets how far the
+            // list, and the page it is in, were scrolled when most of the rows are other ones.
+            var places = [];
+            for (var box = live && !window.CSS.supports('overflow-anchor', 'auto') ? refs.scroll : null; box; box = box.parentElement) {
+                if (box.scrollLeft !== 0 || box.scrollTop > 0) places.push({ box: box, left: box.scrollLeft, top: box.scrollTop });
+            }
+            var fresh = [];
+            var drawn = rows.map(function (row, index) {
+                var tr = idOf(row) !== null ? before.get(asked[index]) : undefined;
+                if (tr) {
+                    before.delete(asked[index]);
                     tr.removeAttribute('data-ui-row-updated');
                     // Still here after an optimistic removal: the server kept it.
                     if (tr.hasAttribute('data-ui-optimistic-gone')) {
@@ -1411,16 +1457,29 @@ import { withCsrf, openFeedChannel, mount, localeOf, wordsOf as wordsIn } from '
                     }
                 } else {
                     tr = buildRow(row, idField);
-                    tr.__uiRowSig = sig;
-                    if (live) {
-                        tr.setAttribute('data-ui-row-updated', '');
-                        flash(tr);
-                    }
+                    tr.__uiRowSig = JSON.stringify(row);
+                    if (live) tr.setAttribute('data-ui-row-updated', '');
+                    fresh.push(tr);
                 }
-                if (id !== null) delete before[id];
+                return tr;
+            });
+            // The rows that do not stay go first. Beside one of them every row under it would be moved,
+            // and a row that is moved loses its focus and its open menu.
+            var stay = new Set(drawn);
+            Array.prototype.slice.call(refs.tbody.children).forEach(function (tr) { if (!stay.has(tr)) tr.remove(); });
+            drawn.forEach(function (tr, index) {
                 if (refs.tbody.children[index] !== tr) refs.tbody.insertBefore(tr, refs.tbody.children[index] || null);
             });
-            while (refs.tbody.children.length > rows.length) refs.tbody.removeChild(refs.tbody.lastChild);
+            places.forEach(function (was) {
+                if (was.box.scrollLeft !== was.left || was.box.scrollTop !== was.top) was.box.scrollTo({ left: was.left, top: was.top, behavior: 'instant' });
+            });
+            // With all the rows in: an animation may lay the page out, and a list that is short for a moment
+            // is scrolled up.
+            if (live && fresh.length > 0) {
+                // The colour itself: one by its name does not fade in Firefox, in `--pin-bar`.
+                var brand = window.getComputedStyle(root).getPropertyValue('--ui-accent-brand').trim() || 'currentcolor';
+                fresh.forEach(function (tr) { flash(tr, brand); });
+            }
             if (selectable) {
                 // Only rows on screen stay selected: a bulk action never
                 // reaches a row the visitor can no longer see.
@@ -1435,13 +1494,15 @@ import { withCsrf, openFeedChannel, mount, localeOf, wordsOf as wordsIn } from '
         // for who asked for less motion. A bar, not a tint behind the text: a
         // tint lowered the row's text contrast below WCAG AA while it faded.
         // Web Animations, so no style element is needed under CSP.
-        function flash(tr) {
+        function flash(tr, brand) {
             var cell = tr.firstElementChild;
             if (!cell || typeof cell.animate !== 'function') return;
             if (window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+            // A pinned cell has the colour of its row in a layer above its own shadow, and draws
+            // `--pin-bar` over that (css/pinned-columns.css).
             cell.animate([
-                { boxShadow: 'inset 3px 0 0 var(--ui-accent-brand)' },
-                { boxShadow: 'inset 3px 0 0 transparent' }
+                { boxShadow: 'inset 3px 0 0 ' + brand, '--pin-bar': brand },
+                { boxShadow: 'inset 3px 0 0 transparent', '--pin-bar': 'transparent' }
             ], { duration: 1600, easing: 'ease-out' });
         }
 
@@ -1460,34 +1521,35 @@ import { withCsrf, openFeedChannel, mount, localeOf, wordsOf as wordsIn } from '
                             if (box.checked) selected[rowId] = true; else delete selected[rowId];
                             syncSelection();
                         });
-                        selTd.appendChild(box);
-                    }
+                        contentOf(selTd, pins.select).appendChild(box);
+                    } else if (pins.select) selTd.setAttribute('ui-pin', pins.select);
                     tr.appendChild(selTd);
                 }
-                columns.forEach(function (col) {
+                columns.forEach(function (col, i) {
                     var td = el('td', { 'ui-text': 'body', style: TD_STYLE + (FORMAT_CELL_STYLES[col.format] || '') });
+                    var holds = contentOf(td, pins.columns[i]);
                     var value = row && row[col.field] != null ? String(row[col.field]) : '';
                     if (col.format === 'badge') {
                         var variant = (col.variants && col.variants[value]) || 'neutral';
                         if (!BADGE_VARIANTS[variant]) variant = 'neutral';
                         var badgeText = col.labels && typeof col.labels[value] === 'string' ? col.labels[value] : value;
-                        td.appendChild(el('span', { 'data-ui-grid-badge': variant, 'data-ui-grid-value': value, style: BADGE_VARIANTS[variant] }, badgeText));
+                        holds.appendChild(el('span', { 'data-ui-grid-badge': variant, 'data-ui-grid-value': value, style: BADGE_VARIANTS[variant] }, badgeText));
                     } else if (col.format === 'link' && col.href !== '') {
                         var href = inPageLocale(interpolateHref(col.href, row), localePrefix);
                         if (href !== '') {
-                            td.appendChild(el('a', { 'data-ui-grid-link': '', href: href, style: LINK_CELL_STYLE }, value));
+                            holds.appendChild(el('a', { 'data-ui-grid-link': '', href: href, style: LINK_CELL_STYLE }, value));
                         } else {
-                            td.textContent = value;
+                            holds.textContent = value;
                         }
                     } else if ((col.format === 'datetime' || col.format === 'date') && value !== '') {
-                        td.appendChild(timeCell(value, col.format, locale));
+                        holds.appendChild(timeCell(value, col.format, locale));
                     } else if (col.format === 'boolean') {
                         var yes = row[col.field] === true || value === '1' || value === 'true';
-                        td.appendChild(el('span', { 'data-ui-grid-boolean': yes ? 'yes' : 'no', 'aria-label': yes ? word('yes', 'Yes') : word('no', 'No'), title: yes ? word('yes', 'Yes') : word('no', 'No') }, yes ? '✓' : '–'));
+                        holds.appendChild(el('span', { 'data-ui-grid-boolean': yes ? 'yes' : 'no', 'aria-label': yes ? word('yes', 'Yes') : word('no', 'No'), title: yes ? word('yes', 'Yes') : word('no', 'No') }, yes ? '✓' : '–'));
                     } else if (col.format === 'url' && /^https?:\/\//i.test(value)) {
-                        td.appendChild(el('a', { 'data-ui-grid-link': '', href: value, rel: 'noopener noreferrer', target: '_blank', style: LINK_CELL_STYLE }, value));
+                        holds.appendChild(el('a', { 'data-ui-grid-link': '', href: value, rel: 'noopener noreferrer', target: '_blank', style: LINK_CELL_STYLE }, value));
                     } else {
-                        td.textContent = value;
+                        holds.textContent = value;
                     }
                     tr.appendChild(td);
                 });
