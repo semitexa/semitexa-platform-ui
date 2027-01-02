@@ -15,16 +15,16 @@ const PEOPLE = Array.from({ length: 30 }, (_, i) => ({
 }));
 const META = { pagination: { mode: 'page', page: 1, perPage: 30, total: 30, pageCount: 1, hasNext: false, hasPrevious: false } };
 
-type Grid = { width?: number; pins?: Record<string, string>; fields?: string[]; select?: boolean; actions?: boolean; fill?: boolean; dir?: 'rtl'; mode?: 'light' | 'dark'; open?: string; motion?: boolean };
+type Grid = { width?: number; pins?: Record<string, string>; formats?: Record<string, string>; fields?: string[]; select?: boolean; actions?: boolean; fill?: boolean; dir?: 'rtl'; mode?: 'light' | 'dark'; open?: string; motion?: boolean };
 
 /** The grid in a place `width` wide, and the box of it that scrolls. */
-async function grid(page: Page, { width = 820, pins = {}, fields = FIELDS, select = true, actions = true, fill = false, dir, mode = 'light', open = 'Open', motion = false }: Grid = {}): Promise<Locator> {
+async function grid(page: Page, { width = 820, pins = {}, formats = {}, fields = FIELDS, select = true, actions = true, fill = false, dir, mode = 'light', open = 'Open', motion = false }: Grid = {}): Promise<Locator> {
     await page.emulateMedia({ colorScheme: mode, reducedMotion: motion ? 'no-preference' : 'reduce' });
     const contract = {
         name: 'pinned.columns', modes: ['plain', 'sse'],
         collection: { pagination: { modes: ['page'], defaultPerPage: 30 }, sort: { fields: ['name'], default: 'name' } },
         output: { idField: 'id', fields: FIELDS.map((name) => ({ name })) },
-        ui: { columns: fields.map((field) => ({ field, label: field, format: FORMATS[field] ?? 'text', ...(pins[field] ? { pin: pins[field] } : {}) })) },
+        ui: { columns: fields.map((field) => ({ field, label: field, format: formats[field] ?? FORMATS[field] ?? 'text', ...(pins[field] ? { pin: pins[field] } : {}) })) },
     };
     await page.route('**/ui-playground/components/grid/feed**', (route) => route.fulfill({ json: route.request().method() === 'OPTIONS' ? contract : { data: PEOPLE, meta: META } }));
     await page.addInitScript((wanted) => {
@@ -559,6 +559,42 @@ test.describe('platform-ui · pinned columns', () => {
         if (browserName === 'webkit') return;
         await box.evaluate((el) => { el.querySelectorAll('tbody [ui-pin="end-1"] [ui-pin-box]').forEach((holds) => { holds.innerHTML = '<button style="white-space:nowrap">Send the invoice again</button> <button>Edit</button>'; }); });
         await expect.poll(() => box.evaluate((el) => { const button = el.querySelector('tbody tr:nth-child(2) [ui-pin="end-1"] button')!; return button.getBoundingClientRect().right <= button.closest('td')!.getBoundingClientRect().right - 8; })).toBe(true);
+    });
+
+    test('a long address in a column pinned at the end goes on in the next line, and the actions stay', async ({ page }) => {
+        const box = await grid(page, { width: 700, pins: { email: 'end' }, formats: { email: 'url' } });
+        await tell(page, PEOPLE.map((person, i) => ({ ...person, email: i === 4 ? `https://example.test/${'customers'.repeat(6)}` : 'https://example.test/a' })));
+        await expect(box.locator('tbody tr').nth(4)).toContainText('customerscustomers');
+        await settled(box);
+        await expect(box).toHaveAttribute('ui-scrolls', 'start-1 start-2 end-1 end-2');
+        const [from, to] = (await places(box, 'tbody tr:nth-child(5)'))['end-2'];
+        expect(to - from).toBeLessThan(200);
+    });
+
+    test('a table of one\'s own is pinned in the colours it has, and one that is gone breaks no other', async ({ page }) => {
+        await table(page);
+        const errors: string[] = [];
+        page.on('pageerror', (error) => errors.push(error.message));
+        await page.evaluate(() => {
+            const row = (cell: string, text: string) => `<tr><${cell} ui-pin="start-1"><div ui-pin-box>${text}</div></${cell}>${Array.from({ length: 9 }, (_, i) => `<${cell}>Column&nbsp;number&nbsp;${i}</${cell}>`).join('')}</tr>`;
+            const main = document.createElement('main');
+            main.style.cssText = 'position:fixed;inset:0 auto auto 0;width:600px;z-index:99999;background:var(--ui-surface-page)';
+            main.innerHTML = ['one', 'two'].map((name) => `<div id="${name}" ui-pins style="overflow:auto"><table style="border-collapse:separate;border-spacing:0"><thead>${row('th', 'Invoice')}</thead><tbody>${row('td', 'INV-2041')}${row('td', 'INV-2042')}</tbody></table></div>`).join('');
+            document.body.append(main);
+        });
+        const [one, two] = [page.locator('#one'), page.locator('#two')];
+        for (const box of [one, two]) await expect(box).toHaveAttribute('ui-scrolls', 'start-1');
+        await scrollTo(two, 200);
+        for (const row of ['thead tr', 'tbody tr:nth-child(1)']) {
+            const seen = await colours(page, await emptyPlaces(two, row));
+            expect(apart(seen), `${row}: ${seen.join(' ')}`).toBeLessThanOrEqual(2);
+        }
+        // The first one is hidden and loses its table; then the place of both gets another colour.
+        await one.evaluate((el) => { el.style.display = 'none'; });
+        await one.evaluate((el) => new Promise((drawn) => requestAnimationFrame(() => { el.replaceChildren(); requestAnimationFrame(drawn); })));
+        await page.evaluate(() => { document.querySelector<HTMLElement>('body > main:last-child')!.style.background = 'rgb(40 150 60)'; });
+        await expect.poll(async () => apart(await colours(page, await emptyPlaces(two, 'tbody tr:nth-child(1)'))), 'another colour around both').toBeLessThanOrEqual(2);
+        expect(errors).toEqual([]);
     });
 
     test('the ring of the focus goes all around the table', async ({ page }) => {

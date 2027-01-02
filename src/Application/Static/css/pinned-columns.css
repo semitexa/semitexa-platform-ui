@@ -23,6 +23,11 @@
  */
 @property --pin-bar { syntax: "<color>"; inherits: true; initial-value: transparent; }
 
+/* A pinned cell has the colour of its row, unless anything else gives it one: the styles of plain HTML too. */
+@layer platform-ui.reset.pins {
+    :where([ui-pins][ui-scrolls] > table > * > tr > [ui-pin]) { background-color: inherit; }
+}
+
 @layer platform-ui.primitives {
     [ui-pin-box] { display: contents; }
 
@@ -66,7 +71,6 @@
 
             /* What is behind the rows, and over it the colour of the row, or one that a page gives the
                cell, see-through as it may be: its `background` is not to take the first away. */
-            :where(&) { background-color: inherit; }
             background-image: var(--pin-surface, linear-gradient(var(--ui-surface-panel), var(--ui-surface-panel))) !important;
             &::after {
                 content: var(--pin-tint, "");
@@ -115,7 +119,8 @@
             &[ui-pin^="end"] > [ui-pin-box] {
                 min-inline-size: min-content;
                 &:has(> :only-child) { display: inline-table; }
-                & a { overflow-wrap: break-word; }
+                /* An address in a column of links is no action: it goes on in the next line. */
+                & a:not([data-ui-grid-link]) { overflow-wrap: break-word; }
             }
 
             @media (forced-colors: active) {

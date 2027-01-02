@@ -206,6 +206,8 @@ mount('[ui-pins]', {
 
         function paint() {
             const table = tableOf();
+            // Taken out while the box is hidden, or for a moment.
+            if (!table) return;
             around.observe(table, { attributes: true });
             // Its style is written here, at every step of a scroll.
             around.observe(box, { attributeFilter: ['class'] });
