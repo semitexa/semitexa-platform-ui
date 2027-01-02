@@ -109,8 +109,14 @@
                 /* Beside others in one line it gets no narrower than its longest word. */
                 & :is(button, [ui="button"]) { overflow-wrap: break-word; }
             }
-            /* At the end are the actions, and what nothing breaks there is shown whole rather than cut: a table is never narrower than that. */
-            &[ui-pin^="end"] > [ui-pin-box] { display: inline-table; & a { overflow-wrap: break-word; } }
+            /* At the end are the actions, and what nothing breaks there is shown whole rather than cut. Safari
+               gives the column room for it only of a table, which drops the spaces between what it holds:
+               one thing has none. */
+            &[ui-pin^="end"] > [ui-pin-box] {
+                min-inline-size: min-content;
+                &:has(> :only-child) { display: inline-table; }
+                & a { overflow-wrap: break-word; }
+            }
 
             @media (forced-colors: active) {
                 background: Canvas !important;

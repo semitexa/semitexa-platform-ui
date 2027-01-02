@@ -43,7 +43,7 @@ use Semitexa\PlatformUi\Domain\Model\Contract\UiPropType;
 #[AsUiContract(
     summary: 'Display rows of structured data with aligned columns.',
     props: [
-        new UiProp('columns', UiPropType::Array, default: [], items: new UiProp('column', UiPropType::Object, properties: [new UiProp('key', required: true), new UiProp('label', nullable: true), new UiProp('align', nullable: true, values: ['start', 'center', 'end']), new UiProp('pin', nullable: true, values: ['start', 'end', 'none'], description: 'Where the column stays when the table scrolls sideways. Unset: the first column and the one keyed actions stay, the others do not.')])),
+        new UiProp('columns', UiPropType::Array, default: [], items: new UiProp('column', UiPropType::Object, properties: [new UiProp('key', required: true), new UiProp('label', nullable: true), new UiProp('align', nullable: true, values: ['start', 'center', 'end']), new UiProp('pin', nullable: true, values: ['start', 'end', 'none'], description: 'Where the column stays when the table scrolls sideways. Unset: the first column and the one keyed actions stay, the others do not. At most four stay at the start, counted from it with the checkboxes, and three at the end, counted from it with the actions; the rest scroll away.')])),
         new UiProp('rows', UiPropType::Array, default: [], items: new UiProp('row', UiPropType::Object), description: 'Each row is keyed by column key; values render as escaped text.'),
         new UiProp('caption', nullable: true, description: 'Also names the scroll region for assistive tech.'),
         new UiProp('density', nullable: true, values: ['compact', 'comfortable']),

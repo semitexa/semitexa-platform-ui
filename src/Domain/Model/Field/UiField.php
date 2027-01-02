@@ -57,9 +57,12 @@ final class UiField
     public function filterable(bool $filterable = true): self { return $this->with('filterable', $filterable); }
     public function hideOnList(): self { return $this->with('onList', false); }
     public function hideOnForm(): self { return $this->with('onForm', false); }
-    /** Keep the column in sight at the start of the line while a wide list scrolls sideways. */
+    /**
+     * Keep the column in sight at the start of the line while a wide list scrolls sideways. Four stay there at most, the checkboxes among them:
+     * the first ones from the start; the next scroll away.
+     */
     public function pinStart(): self { return $this->with('pin', 'start'); }
-    /** Keep the column in sight at the end of the line, before the actions of the row. */
+    /** Keep the column in sight at the end of the line, before the actions of the row. Three stay there at most, the actions among them: the last ones. */
     public function pinEnd(): self { return $this->with('pin', 'end'); }
     /** Let the column scroll away, also where the list would keep it: its first one. */
     public function unpin(): self { return $this->with('pin', 'none'); }

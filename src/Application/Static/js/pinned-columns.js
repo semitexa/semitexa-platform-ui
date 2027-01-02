@@ -35,7 +35,7 @@ const SCROLLBAR = 20;
 const boxes = new Set();
 let painting = 0;
 const repaint = () => { if (boxes.size > 0) painting ||= requestAnimationFrame(() => { painting = 0; boxes.forEach((paint) => paint()); }); };
-/** Told of every element a box is in: a theme, a class or a style there may be another colour. */
+/** Told of the table, its box and every element that is in: a theme, a class or a style there may be another colour. */
 const around = new MutationObserver(repaint);
 window.matchMedia('(prefers-color-scheme: dark)').addEventListener('change', repaint);
 // A colour that changes slowly is read when it is there.
@@ -205,8 +205,12 @@ mount('[ui-pins]', {
         }
 
         function paint() {
+            const table = tableOf();
+            around.observe(table, { attributes: true });
+            // Its style is written here, at every step of a scroll.
+            around.observe(box, { attributeFilter: ['class'] });
             for (let el = box.parentElement; el; el = el.parentElement) around.observe(el, { attributes: true });
-            say('--pin-surface', surfaceOf(tableOf()));
+            say('--pin-surface', surfaceOf(table));
         }
 
         function mark(left) {

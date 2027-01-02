@@ -166,6 +166,12 @@ test.describe('platform-ui · pinned columns', () => {
                 expect(at['end-1'][1], `${row} at ${left}`).toBe(room);
             }
         }
+        // The actions stand as far from each other as in a grid that fits.
+        const gap = (of: Locator) => of.evaluate((el) => { const [one, next] = [...el.querySelectorAll('tbody tr:nth-child(2) [data-ui-grid-row-action]')].map((action) => action.getBoundingClientRect()); return Math.round((next.left - one.right) * 10) / 10; });
+        const pinned = await gap(box);
+        expect(pinned).toBeGreaterThan(2);
+        await page.unrouteAll();
+        expect(await gap(await grid(page, { width: 2200 }))).toBe(pinned);
     });
 
     test('what stays is the first column that tells rows apart, and what a column says itself', async ({ page }) => {
@@ -259,6 +265,8 @@ test.describe('platform-ui · pinned columns', () => {
             await same(box, 'tbody tr:nth-child(2)', 'a stripe on a see-through surface');
             await box.evaluate((el) => { (el.closest('[data-workbench-stage]') as HTMLElement).style.setProperty('background', 'rgb(40 150 60)', 'important'); });
             await expect.poll(async () => apart(await colours(page, await emptyPlaces(box, 'tbody tr:nth-child(1)'))), 'another colour around the table').toBeLessThanOrEqual(2);
+            await box.evaluate((el) => { (el.querySelector('table') as HTMLElement).style.background = 'rgb(120 60 160 / 0.5)'; });
+            await expect.poll(async () => apart(await colours(page, await emptyPlaces(box, 'tbody tr:nth-child(1)'))), 'another colour of the table').toBeLessThanOrEqual(2);
             // A colour given to the cells and not to the row: what is scrolled under does not show through it.
             await page.addStyleTag({ content: '[ui-component="table"] tbody tr:nth-child(3) > td { background: rgb(200 30 90 / 0.25); color: transparent !important; }' });
             await page.addStyleTag({ content: '[ui-component="table"] tbody tr:nth-child(3) > td:not([ui-pin]) { background: #000; }' });
@@ -519,7 +527,7 @@ test.describe('platform-ui · pinned columns', () => {
         })).toEqual([0, 'start-1 start-2 end-1']);
     });
 
-    test('a long action goes on in the next line, whole', async ({ page }) => {
+    test('a long action goes on in the next line, whole', async ({ page, browserName }) => {
         for (const width of [560, 820]) {
             const box = await grid(page, { width, open: 'Send the invoice of this month to the customer once more' });
             await scrollTo(box, await furthest(box));
@@ -547,6 +555,10 @@ test.describe('platform-ui · pinned columns', () => {
         await expect(box).toHaveAttribute('ui-scrolls', 'start-1 start-2');
         await put('<button>Edit</button>');
         await expect(box).toHaveAttribute('ui-scrolls', 'start-1 start-2 end-1');
+        // One of two that nothing breaks. In Safari the column is not wider for it, unless they are in one element.
+        if (browserName === 'webkit') return;
+        await box.evaluate((el) => { el.querySelectorAll('tbody [ui-pin="end-1"] [ui-pin-box]').forEach((holds) => { holds.innerHTML = '<button style="white-space:nowrap">Send the invoice again</button> <button>Edit</button>'; }); });
+        await expect.poll(() => box.evaluate((el) => { const button = el.querySelector('tbody tr:nth-child(2) [ui-pin="end-1"] button')!; return button.getBoundingClientRect().right <= button.closest('td')!.getBoundingClientRect().right - 8; })).toBe(true);
     });
 
     test('the ring of the focus goes all around the table', async ({ page }) => {
