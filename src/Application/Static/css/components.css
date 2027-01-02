@@ -292,6 +292,13 @@
         letter-spacing: var(--ui-tracking-wide);
         text-transform: uppercase;
     }
+    /* Scrolled sideways (css/pinned-columns.css): the line under a row, and the corners of the frame,
+       which a pinned cell, opaque as it is, would stand out of. */
+    [ui-component="table"] tbody td { --pin-below: -1px; }
+    [ui-component="table"] > [ui-table="scroll"][ui-scrolls] {
+        border-radius: inherit;
+        [ui-table="toolbar"] + & { border-start-start-radius: 0; border-start-end-radius: 0; }
+    }
     [ui-component="table"] tbody td:first-child { color: var(--ui-text-primary); font-weight: var(--ui-font-weight-medium); }
     [ui-component="table"] tbody td { color: color-mix(in oklab, var(--ui-text-primary) 80%, var(--ui-text-muted)); }
     [ui-component="table"] tbody tr { transition: background-color var(--ui-motion-duration-fast) var(--ui-motion-easing-standard); }

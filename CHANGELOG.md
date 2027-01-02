@@ -5,6 +5,21 @@ Changes to `semitexa/platform-ui` that a consuming application can notice. Secti
 next release tag. This file is machine-read by `update:changelog` and the OS
 "What's new" surface — keep entries short and operator-facing.
 
+## Unreleased
+
+### Added
+- A table wider than its place keeps its first column and its actions in sight, and the rest scrolls between them: `platform.grid`, and so every CRUD
+  screen and list of the OS, and `platform.table` with a column keyed `actions`. The checkboxes stay with the first column; an id that is only an id
+  does not count as one. In a place as narrow as a phone only the first column stays, and takes no more than half of it. A table that fits looks as before.
+  A column says otherwise with `Field::text('total')->pinEnd()`, `->pinStart()` or `->unpin()`, in a contract's `ui.columns` with
+  `pin: 'start' | 'end' | 'none'`, and in `columns` of `platform.table` with the same `pin`. Markup of your own takes `ui-pins`, `ui-pin` and
+  `{{ asset_require('platform-ui:js:pinned-columns') }}`. A project's CSS or test that looked for a cell's content right in its `td` finds it in
+  a `<div ui-pin-box>` in the columns that stay, and a `background-image` it gives such a cell gives way while the table is scrolled.
+
+### Fixed
+- A live update of a grid leaves the rows that did not change alone. Every row under a changed one was taken out and put back: what had the focus
+  in it lost it, and an open menu closed. In Safari each update threw the list, and the page it is in, back to its start; now they stay where they were.
+
 ## 2026.12.30.0435 — 2026-12-30
 
 ### Fixed

@@ -218,6 +218,24 @@ final class UiFieldTypesTest extends TestCase
     }
 
     #[Test]
+    public function a_column_says_where_it_stays_and_the_list_decides_for_the_others(): void
+    {
+        $base = Field::text('title');
+        $columns = (new UiFieldSet([
+            $base->unpin(),
+            Field::text('name')->pinStart(),
+            Field::text('city'),
+            Field::integer('total')->pinEnd(),
+            Field::text('body')->pinStart()->hideOnList(),
+        ]))->contractUi()['columns'];
+
+        self::assertNull($base->pin, 'a declaration is not changed by what is made of it');
+        self::assertSame(['title' => 'none', 'name' => 'start', 'total' => 'end'], array_column($columns, 'pin', 'field'));
+        self::assertSame(['title', 'name', 'city', 'total'], array_column($columns, 'field'));
+        self::assertSame(['field', 'label', 'format'], array_keys($columns[2]), 'nothing said of a pin: the list keeps its first column and the actions');
+    }
+
+    #[Test]
     public function a_project_type_registers_and_a_duplicate_name_fails_boot(): void
     {
         UiFieldTypes::discover([StarsFieldTypeFixture::class]);

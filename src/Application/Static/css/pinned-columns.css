@@ -1,0 +1,141 @@
+/*
+ * Columns that stay in sight at the edges of a table that scrolls sideways.
+ *
+ * The box that scrolls says `ui-pins`, each cell of such a column `ui-pin="start-1"`, "start-2"…
+ * counted from the start of the line, or "end-1"… from its end, and what the cell holds stands in a
+ * `ui-pin-box`. A table that fits is left as it is: all of this waits for `ui-scrolls`, which
+ * js/pinned-columns.js puts on the box while the table is wider than it, with the names of the columns
+ * that stay. CSS knows neither that nor how wide a column came out, so the script measures, and says on
+ * the same box, never on a cell, so that a row that comes later is as the others:
+ *
+ *   --pin-<name>         how far from its edge the column stays
+ *   --pin-<name>-line    1 while something is scrolled under it
+ *   --pin-max            how wide what a pinned cell holds may be
+ *   --pin-head           how high the header is
+ *   --pin-surface        what is behind the rows, opaque: layers of `background-image`
+ *   --pins-start, -end   how much of the box the pinned columns take
+ *
+ * A cell takes the colour of its row by itself, whoever gave it: stripes, hover, a selected row. One
+ * with a `background-image` of its own names it again in `--pin-surface`, over an opaque colour, and says
+ * `--pin-tint: none`. Where the rows have a line above or below, `--pin-above` / `--pin-below: -1px`
+ * takes the line at the edge over it. `--pin-bar` is the colour of a bar at the start of the cell, over
+ * all of that: platform.grid marks with it a row that a live update changed.
+ */
+@property --pin-bar { syntax: "<color>"; inherits: true; initial-value: transparent; }
+
+@layer platform-ui.primitives {
+    [ui-pin-box] { display: contents; }
+
+    @media screen {
+        [ui-pins][ui-scrolls] {
+            /* The layers below are between the cells of this table, and nobody else's business. */
+            isolation: isolate;
+            /* What the keyboard reaches does not stop under a pinned column. */
+            --_start: calc(var(--pins-start, 0px) + var(--ui-space-2));
+            --_end: calc(var(--pins-end, 0px) + var(--ui-space-2));
+            scroll-padding-inline: var(--_start) var(--_end);
+        }
+
+        [ui-pin="start-1"] { --_n: 1; --_at: var(--pin-start-1); --_line: var(--pin-start-1-line, 0); }
+        [ui-pin="start-2"] { --_n: 2; --_at: var(--pin-start-2); --_line: var(--pin-start-2-line, 0); }
+        [ui-pin="start-3"] { --_n: 3; --_at: var(--pin-start-3); --_line: var(--pin-start-3-line, 0); }
+        [ui-pin="start-4"] { --_n: 4; --_at: var(--pin-start-4); --_line: var(--pin-start-4-line, 0); }
+        [ui-pin="end-1"] { --_n: 1; --_at: var(--pin-end-1); --_line: var(--pin-end-1-line, 0); }
+        [ui-pin="end-2"] { --_n: 2; --_at: var(--pin-end-2); --_line: var(--pin-end-2-line, 0); }
+        [ui-pin="end-3"] { --_n: 3; --_at: var(--pin-end-3); --_line: var(--pin-end-3-line, 0); }
+
+        /* A header that stays at the top is over the pinned cells, and its own pinned cells over both. A
+           whole number of pixels high: at a part of one, a pinned cell of it hid the line under it. */
+        [ui-pins][ui-scrolls]:not([ui-scrolls=""]) > table > thead > tr > th { z-index: var(--ui-z-component-overlay); height: var(--pin-head); }
+
+        :is(
+            [ui-pins][ui-scrolls~="start-1"] > table > * > tr > [ui-pin="start-1"],
+            [ui-pins][ui-scrolls~="start-2"] > table > * > tr > [ui-pin="start-2"],
+            [ui-pins][ui-scrolls~="start-3"] > table > * > tr > [ui-pin="start-3"],
+            [ui-pins][ui-scrolls~="start-4"] > table > * > tr > [ui-pin="start-4"],
+            [ui-pins][ui-scrolls~="end-1"] > table > * > tr > [ui-pin="end-1"],
+            [ui-pins][ui-scrolls~="end-2"] > table > * > tr > [ui-pin="end-2"],
+            [ui-pins][ui-scrolls~="end-3"] > table > * > tr > [ui-pin="end-3"]
+        ) {
+            position: sticky;
+            /* The next one from the edge is over the one before it, and over its line. */
+            z-index: calc(var(--ui-z-component-sticky) + var(--_n));
+            /* A menu that opens out of its cell is over the cells of the next rows. */
+            :is(tr:focus-within, tr:has([aria-expanded="true"], [open])) > & { z-index: calc(var(--ui-z-component-sticky) + 4 + var(--_n)); }
+            thead > tr > & { z-index: calc(var(--ui-z-component-overlay) + var(--_n)); }
+
+            /* What is behind the rows, and over it the colour of the row, or one that a page gives the
+               cell, see-through as it may be: its `background` is not to take the first away. */
+            :where(&) { background-color: inherit; }
+            background-image: var(--pin-surface, linear-gradient(var(--ui-surface-panel), var(--ui-surface-panel))) !important;
+            &::after {
+                content: var(--pin-tint, "");
+                position: absolute;
+                inset: 0;
+                z-index: calc(-1 * var(--ui-z-component-sticky));
+                background-color: inherit;
+                box-shadow: inset 3px 0 0 var(--pin-bar, transparent);
+            }
+
+            /* The edge: a line and a shade of it, seen only over what is scrolled under. */
+            &::before {
+                content: "";
+                position: absolute;
+                inset-block: var(--pin-above, 0px) var(--pin-below, 0px);
+                inline-size: var(--ui-space-2);
+                background: linear-gradient(to var(--_to), var(--ui-border-subtle) 1px, var(--ui-shadow-color) 1px, transparent);
+                opacity: var(--_line);
+                transition: opacity var(--ui-motion-duration-fast) var(--ui-motion-easing-standard);
+                pointer-events: none;
+            }
+            &[ui-pin^="start"] { --_to: right; inset-inline-start: var(--_at); &::before { inset-inline-start: 100%; } }
+            &[ui-pin^="end"] { --_to: left; inset-inline-end: var(--_at); &::before { inset-inline-end: 100%; } }
+            /* What is in a pinned column is in sight already, and the table does not scroll to show it. */
+            & :is(a, button, input, select, textarea, summary, [tabindex]) { scroll-margin-inline: var(--_shift-start) var(--_shift-end); }
+            &[ui-pin^="start"] { --_shift-start: calc(-1 * var(--_start)); --_shift-end: var(--_start); }
+            &[ui-pin^="end"] { --_shift-start: var(--_end); --_shift-end: calc(-1 * var(--_end)); }
+            &[ui-pin^="start"]:dir(rtl) { --_to: left; }
+            &[ui-pin^="end"]:dir(rtl) { --_to: right; }
+
+            /* As wide as it is long, up to a part of the box; what is longer goes on in the next line. */
+            & > [ui-pin-box] {
+                display: inline-block;
+                inline-size: max-content;
+                max-inline-size: var(--pin-max, none);
+                vertical-align: top;
+                white-space: normal;
+                overflow-wrap: anywhere;
+                & :is(a, button) { white-space: normal; }
+                /* Beside others in one line it gets no narrower than its longest word. */
+                & :is(button, [ui="button"]) { overflow-wrap: break-word; }
+            }
+            /* At the end are the actions, and what nothing breaks there is shown whole rather than cut: a table is never narrower than that. */
+            &[ui-pin^="end"] > [ui-pin-box] { display: inline-table; & a { overflow-wrap: break-word; } }
+
+            @media (forced-colors: active) {
+                background: Canvas !important;
+                &::after { content: none; }
+                &::before { background: CanvasText; inline-size: 1px; }
+            }
+        }
+
+        /* The ring of a box that has the focus is drawn inside it, and so under its pinned cells: it is
+           drawn once more, over them. */
+        @supports (anchor-name: --pins) {
+            [ui-pins][ui-scrolls]:focus-visible { anchor-name: --pins; }
+            /* What the frame itself is scrolled in, or cut by, cuts the ring too. */
+            :is([ui-component="table"], [data-ui-grid-table-wrap]):has(> [ui-pins][ui-scrolls]:focus-visible) { position: relative; }
+            :is([ui-component="table"], [data-ui-grid-table-wrap]):has(> [ui-pins][ui-scrolls]:focus-visible)::after {
+                content: "";
+                position: absolute;
+                position-anchor: --pins;
+                inset: anchor(top) anchor(right) anchor(bottom) anchor(left);
+                z-index: var(--ui-z-component-sticky);
+                border-radius: inherit;
+                outline: var(--ui-focus-ring-width) solid var(--ui-focus-ring);
+                outline-offset: calc(var(--ui-focus-ring-width) * -1);
+                pointer-events: none;
+            }
+        }
+    }
+}
