@@ -229,4 +229,22 @@ final class TableComponentRenderTest extends TestCase
         yield 'the only column' => [$columns('name'), [''], ''];
         yield 'no column yet' => [[], [], ''];
     }
+
+    /** The Workbench shows its source to copy, and where it is copied to nobody gives it `props`. */
+    #[Test]
+    public function the_wide_example_works_where_it_is_copied_to(): void
+    {
+        $given = [];
+        $this->twig->addFunction(new TwigFunction('icon', static fn (): string => ''));
+        $this->twig->addFunction(new TwigFunction('component', static function (string $name, array $props) use (&$given): string {
+            $given[$name] = $props;
+
+            return '';
+        }));
+
+        $this->twig->render('@platform-ui/examples/table-wide.html.twig');
+
+        self::assertSame(['columns', 'rows'], array_keys($given['platform.table'] ?? []));
+        self::assertSame(4, \count($given['platform.table']['rows']));
+    }
 }

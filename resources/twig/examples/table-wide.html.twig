@@ -22,7 +22,7 @@
     {%- endset -%}
     {%- set rows = rows|merge([person|merge({select: check, actions: menu})]) -%}
 {%- endfor -%}
-{{ component('platform.table', props|merge({
+{{ component('platform.table', props|default({})|merge({
     columns: [
         {key: 'select', label: all},
         {key: 'name', label: 'Name'},
